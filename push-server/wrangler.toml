@@ -13,7 +13,7 @@ ALLOWED_ORIGINS = "https://karim2193.github.io,http://localhost:5173"
 VAPID_SUBJECT = "https://karim2193.github.io/14days-no-excuses/"
 MAX_SUBSCRIPTIONS = "5"
 # Clé PUBLIQUE VAPID (pas un secret) : à remplacer par celle affichée par `npm run push:keys`.
-VAPID_PUBLIC_KEY = "A_REMPLACER"
+VAPID_PUBLIC_KEY = "BOPBHno8I-DXvy7D8d76R1L1L8N6_EM25Xv-fCS6kfshp45ILnGhvkBPgBI3W4huEoIrvPOmB3nWe6cA3uurK2I"
 
 # Stockage des abonnements : remplacer l'id par celui donné par `npx wrangler kv namespace create KV`.
 [[kv_namespaces]]

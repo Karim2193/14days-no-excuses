@@ -1,0 +1,15 @@
+{
+  "name": "sixty-days-push",
+  "private": true,
+  "type": "module",
+  "description": "Serveur Web Push de 60 DAYS (Cloudflare Worker)",
+  "scripts": {
+    "login": "wrangler login",
+    "whoami": "wrangler whoami",
+    "check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.171.0"
+  }
+}
