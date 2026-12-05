@@ -15,8 +15,9 @@ http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const body = ['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? undefined : Buffer.concat(chunks);
   const r = await handle(new Request(`http://localhost:${PORT}${req.url}`, { method: req.method, headers: req.headers, body }), env);
+  if (process.env.DEBUG_PUSH) console.log(new Date().toISOString().slice(11, 19), req.method, req.url.replace(/k=[^&]+/, 'k=…'), r.status);
   res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
 }).listen(PORT, () => console.log(`Serveur push local : http://localhost:${PORT} (clés ${env.VAPID_PUBLIC_KEY ? 'chargées' : 'ABSENTES — lance npm run push:keys'})`));
-// Tâche planifiée : chaque début de minute, comme le Cron Trigger de Cloudflare.
-const loop = () => { const now = Date.now(); const next = Math.ceil((now + 1) / 60000) * 60000; setTimeout(async () => { try { const r = await tick(next, env); if (r.log?.length) console.log(new Date(next).toISOString(), 'envoyés', JSON.stringify(r.log)); } catch (e) { console.error('tick', e.message); } loop(); }, next - now + 50); };
-loop();
+// Envoi : comme l'alarme du Durable Object, on vérifie toutes les 5 s (le curseur évite tout doublon).
+let busy = false;
+setInterval(async () => { if (busy) return; busy = true; try { const r = await tick(Date.now(), env); if (r.log?.length) console.log(new Date().toISOString(), 'envoyés', JSON.stringify(r.log)); } catch (e) { console.error('tick', e.message); } finally { busy = false; } }, 5000);

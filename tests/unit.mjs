@@ -367,6 +367,32 @@ t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].en
   t('Serveur : nombre maximal d\'abonnements respecté ; même appareil = remplacement', (await st(req('/subscribe', { method: 'POST', body: { subscription: subOf(3), items: [], code: 'code-secret-123' } }))) === 429 && (await st(req('/subscribe', { method: 'POST', body: { subscription: subOf(2), items: [], code: 'code-secret-123' } }))) === 201);
   pushStatus = 410; await W.tick(Math.ceil(sched.find((x) => x.k === 'muscu').t / 60000) * 60000, env, fakePush);
   t('Serveur : abonnement expiré (410) supprimé automatiquement', !mem.has('sub:' + j1r.id) && !JSON.parse(mem.get('index')).includes(j1r.id));
+  // Exécutions sautées / décalées (constaté sur Cloudflare) : rattrapage sans doublon, et rien de trop ancien
+  {
+    const mem2 = new Map(); const env2 = { ...env, KV: { get: async (k) => mem2.get(k) ?? null, put: async (k, v) => { mem2.set(k, v); }, delete: async (k) => { mem2.delete(k); } } };
+    pushStatus = 201; const rq = (path, o = {}) => W.handle(new Request('https://w.example' + path, { method: o.method || 'GET', headers: { Origin: 'https://karim2193.github.io', 'Content-Type': 'application/json', ...(o.token ? { Authorization: `Bearer ${o.token}` } : {}) }, body: o.body ? JSON.stringify(o.body) : undefined }), env2, fakePush);
+    const T0 = Date.UTC(2026, 11, 5, 12, 0, 0);
+    const mk = (id, t) => ({ id, k: 'bilan', d: '2026-12-05', l: '13:00', z: 'Europe/Paris', s: t, t, a: 0, u: 15, ti: id, b: 'x', g: 'ndne-' + id, c: 1, url: './index.html#home' });
+    const items2 = [mk('a', T0 + 30000), mk('b', T0 + 95000), mk('c', T0 + 200000), mk('old', T0 - 20 * 60000)];
+    const rr = await (await rq('/subscribe', { method: 'POST', body: { subscription: subOf(9), items: [], code: 'code-secret-123' } })).json();
+    const sub9 = JSON.parse(mem2.get('sub:' + rr.id)); sub9.updated = T0; mem2.set('sub:' + rr.id, JSON.stringify(sub9));
+    await W.handle(new Request('https://w.example/schedule', { method: 'PUT', headers: { Origin: 'https://karim2193.github.io', Authorization: `Bearer ${rr.token}:${rr.id}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ items: items2 }) }), env2, fakePush);
+    sent.length = 0; await W.tick(T0 + 10000, env2, fakePush); const s1 = sent.length;      // rien de dû (old trop ancien : ignoré)
+    await W.tick(T0 + 130000, env2, fakePush); const s2 = sent.length;                      // exécution sautée : a et b rattrapés ensemble
+    await W.tick(T0 + 131000, env2, fakePush); await W.tick(T0 + 140000, env2, fakePush); const s3 = sent.length; // rien de nouveau
+    await W.tick(T0 + 205000, env2, fakePush); const s4 = sent.length;                      // c à l'heure
+    t('Serveur : exécution sautée → rappels rattrapés une seule fois, rien de plus de 10 min', s1 === 0 && s2 === 2 && s3 === 2 && s4 === 3, `${s1}/${s2}/${s3}/${s4}`);
+    t('Serveur : prochain rappel connu pour programmer l\'alarme', (await W.nextDue(env2, T0 + 130000)) === T0 + 200000);
+    t('Serveur : planning découpé en blocs (taille des valeurs bornée)', [...mem2.keys()].some((k) => k.startsWith('items:')) && !JSON.parse(mem2.get('sub:' + rr.id)).items);
+    // Durable Object : alarme programmée à l'heure du prochain rappel, routes internes inaccessibles de l'extérieur
+    const store3 = new Map(); let alarmAt = null;
+    const state = { storage: { get: async (k) => store3.get(k), put: async (k, v) => { store3.set(k, v); }, delete: async (k) => { store3.delete(k); }, getAlarm: async () => alarmAt, setAlarm: async (a) => { alarmAt = a; } } };
+    const so = new W.Scheduler(state, { ...env, KV: undefined });
+    const resp = await so.fetch(new Request('https://w.example/subscribe', { method: 'POST', headers: { Origin: 'https://karim2193.github.io', 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: subOf(10), items: [mk('soon', Date.now() + 120000)], code: 'code-secret-123' }) }));
+    t('Durable Object : inscription puis alarme réglée sur le prochain rappel', resp.status === 201 && Math.abs(alarmAt - (Date.now() + 120000)) < 3000);
+    const ext = await W.default.fetch(new Request('https://w.example/__tick', { method: 'POST' }), env);
+    t('Durable Object : route interne /__tick refusée depuis Internet', ext.status === 404);
+  }
   // Aucun secret dans le dépôt
   const fs = await import('node:fs');
   const gi = fs.readFileSync(new URL('../.gitignore', import.meta.url), 'utf8'); const toml = fs.readFileSync(new URL('../push-server/wrangler.toml', import.meta.url), 'utf8');

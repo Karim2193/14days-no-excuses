@@ -41,8 +41,23 @@ async function readJSON(req) {
   const t = await req.text(); if (t.length > MAX_BODY) throw new Error('trop volumineux'); return JSON.parse(t || '{}');
 }
 const getIndex = async (env) => JSON.parse((await env.KV.get('index')) || '[]');
-const getSub = async (env, id) => (/^[a-z0-9]{8,40}$/.test(id || '') ? JSON.parse((await env.KV.get('sub:' + id)) || 'null') : null);
-const putSub = (env, rec) => env.KV.put('sub:' + rec.id, JSON.stringify(rec));
+const CHUNK = 250; // rappels par bloc : chaque valeur stockée reste petite (< 100 Ko)
+async function getSub(env, id) {
+  if (!/^[a-z0-9]{8,40}$/.test(id || '')) return null;
+  const rec = JSON.parse((await env.KV.get('sub:' + id)) || 'null'); if (!rec) return null;
+  if (Array.isArray(rec.items)) return rec; // ancien format (un seul bloc)
+  const items = []; for (let i = 0; i < (rec.chunks || 0); i++) items.push(...JSON.parse((await env.KV.get(`items:${id}:${i}`)) || '[]'));
+  rec.items = items; return rec;
+}
+async function putSub(env, rec, { items = true } = {}) {
+  const { items: list = [], ...meta } = rec; const old = JSON.parse((await env.KV.get('sub:' + rec.id)) || 'null');
+  if (items) {
+    const n = Math.ceil(list.length / CHUNK); meta.chunks = n;
+    for (let i = 0; i < n; i++) await env.KV.put(`items:${rec.id}:${i}`, JSON.stringify(list.slice(i * CHUNK, (i + 1) * CHUNK)));
+    for (let i = n; i < (old?.chunks || 0); i++) await env.KV.delete(`items:${rec.id}:${i}`);
+  } else meta.chunks = old?.chunks || 0;
+  await env.KV.put('sub:' + rec.id, JSON.stringify(meta));
+}
 async function auth(req, env) {
   const m = /^Bearer ([A-Za-z0-9_-]{20,100}):([a-z0-9]{8,40})$/.exec(req.headers.get('Authorization') || ''); if (!m) return null;
   const rec = await getSub(env, m[2]); if (!rec) return null;
@@ -103,34 +118,73 @@ export async function handle(req, env, fetchFn = fetch) {
     return json({ error: String(e.message || e).slice(0, 200) }, 400, H);
   }
 }
-async function removeSub(env, id) { await env.KV.delete('sub:' + id); const index = await getIndex(env); await env.KV.put('index', JSON.stringify(index.filter((x) => x !== id))); }
+async function removeSub(env, id) {
+  const old = JSON.parse((await env.KV.get('sub:' + id)) || 'null');
+  for (let i = 0; i < (old?.chunks || 0); i++) await env.KV.delete(`items:${id}:${i}`);
+  await env.KV.delete('sub:' + id); const index = await getIndex(env); await env.KV.put('index', JSON.stringify(index.filter((x) => x !== id)));
+}
+// Prochain rappel à envoyer, tous appareils confondus (pour programmer l'alarme).
+export async function nextDue(env, now = Date.now()) {
+  let next = null;
+  for (const id of await getIndex(env)) { const rec = await getSub(env, id); const x = rec?.items.find((it) => it.t > now); if (x && (next == null || x.t < next)) next = x.t; }
+  return next;
+}
 
-// Tâche planifiée (chaque minute) : envoie les rappels dont l'heure tombe dans (heure prévue − 60 s, heure prévue].
-export async function tick(scheduledTime, env, fetchFn = fetch) {
+// Envoi des rappels dus. Un curseur mémorise l'instant jusqu'auquel tout a été traité :
+// une exécution retardée ou sautée rattrape les rappels manqués (jusqu'à CATCHUP), sans jamais envoyer deux fois.
+export const CATCHUP = 10 * 60000;
+export async function tick(now, env, fetchFn = fetch) {
   if (!configured(env)) return { sent: 0 };
-  const from = scheduledTime - 60000; let sent = 0; const log = [];
+  const cursor = Number(await env.KV.get('cursor')) || now - 60000;
+  const from = Math.max(cursor, now - CATCHUP); let sent = 0; const log = [];
   for (const id of await getIndex(env)) {
     const rec = await getSub(env, id); if (!rec) continue;
-    const due = rec.items.filter((x) => x.t > from && x.t <= scheduledTime);
-    let changed = false;
+    const due = rec.items.filter((x) => x.t > from && x.t <= now);
+    let changed = false; let gone = false;
     for (const x of due) {
       const r = await sendPush(rec.subscription, { title: x.ti, body: x.b, tag: x.g, url: x.url }, { keys: keysOf(env), subject: subject(env), ttl: x.k === 'water' ? 1800 : 3600, topic: x.g, fetchFn });
-      log.push({ id: x.id, status: r.status });
-      if (r.gone) { await removeSub(env, id); changed = false; break; }
-      rec.lastSend = { at: scheduledTime, status: r.status, kind: x.k }; if (r.ok) { rec.sent = (rec.sent || 0) + 1; sent++; } changed = true;
+      log.push({ id: x.id, status: r.status, late: Math.round((now - x.t) / 1000) });
+      if (r.gone) { await removeSub(env, id); gone = true; break; }
+      rec.lastSend = { at: now, status: r.status, kind: x.k }; if (r.ok) { rec.sent = (rec.sent || 0) + 1; sent++; } changed = true;
     }
+    if (gone) continue;
     // Plus aucun rappel prévu dans les 24 h : un seul message pour inviter à ouvrir l'app (qui recalcule la liste).
     const last = rec.items.length ? rec.items[rec.items.length - 1].t : 0;
-    if (!rec.warned && last < scheduledTime + 86400000 && rec.updated < scheduledTime - 3600000) {
+    if (!rec.warned && last < now + 86400000 && rec.updated < now - 3600000) {
       const r = await sendPush(rec.subscription, { title: '60 DAYS', body: 'Ouvre l\'app une fois pour recharger tes prochains rappels.', tag: 'ndne-refresh', url: './index.html#rappels' }, { keys: keysOf(env), subject: subject(env), fetchFn });
       if (r.gone) { await removeSub(env, id); continue; } rec.warned = true; changed = true;
     }
-    if (changed) await putSub(env, rec);
+    if (changed) await putSub(env, rec, { items: false });
   }
+  await env.KV.put('cursor', String(now));
   return { sent, log };
 }
 
+// ——— Cloudflare : un Durable Object (stockage à cohérence forte, offre gratuite) garde les abonnements
+// et programme une ALARME à l'heure exacte du prochain rappel. La tâche planifiée n'est qu'un filet de sécurité.
+const storageAdapter = (storage) => ({ get: async (k) => (await storage.get(k)) ?? null, put: (k, v) => storage.put(k, v), delete: (k) => storage.delete(k) });
+export class Scheduler {
+  constructor(state, env) { this.state = state; this.env = { ...env, KV: storageAdapter(state.storage) }; this.running = Promise.resolve(); }
+  // Les envois sont faits l'un après l'autre (alarme et filet de sécurité ne se chevauchent jamais).
+  serial(fn) { const p = this.running.then(fn, fn); this.running = p.catch(() => {}); return p; }
+  async arm() {
+    const now = Date.now(); const next = await nextDue(this.env, now);
+    const at = Math.min(next ?? Infinity, now + 15 * 60000); // au plus tard dans 15 min (vérification périodique)
+    const cur = await this.state.storage.getAlarm();
+    if (cur == null || Math.abs(cur - at) > 500) await this.state.storage.setAlarm(Math.max(at, now + 1000));
+  }
+  async fetch(req) {
+    if (new URL(req.url).pathname === '/__tick') { const r = await this.serial(() => tick(Date.now(), this.env)); await this.arm(); return Response.json(r); }
+    const res = await handle(req, this.env); await this.arm(); return res;
+  }
+  async alarm() { await this.serial(() => tick(Date.now(), this.env)); await this.arm(); }
+}
+const stub = (env) => env.SCHED.get(env.SCHED.idFromName('main'));
+
 export default {
-  fetch: (req, env) => handle(req, env),
-  scheduled: (event, env, ctx) => ctx.waitUntil(tick(event.scheduledTime, env)),
+  fetch(req, env) {
+    if (new URL(req.url).pathname.startsWith('/__')) return new Response('Introuvable', { status: 404 }); // routes internes
+    return stub(env).fetch(req);
+  },
+  scheduled(event, env, ctx) { ctx.waitUntil(stub(env).fetch(new Request('https://scheduler/__tick', { method: 'POST' }))); },
 };

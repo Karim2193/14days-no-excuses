@@ -8,18 +8,22 @@ const pw = require('playwright');
 const { spawn } = require('child_process');
 const fs = require('fs'); const path = require('path'); const os = require('os');
 const ROOT = path.join(__dirname, '..');
-const APP = 'http://localhost:8765'; const PUSH = 'http://localhost:8787';
+// Mode « serveur déployé » : PUSH_URL=https://… APP_URL=http://localhost:5173 npm run test:push
+// (le code d'enregistrement est lu dans push-server/.dev.vars et n'est jamais affiché).
+const REMOTE = !!process.env.PUSH_URL;
+const APP = (process.env.APP_URL || 'http://localhost:8765').replace(/\/$/, ''); const PUSH = (process.env.PUSH_URL || 'http://localhost:8787').replace(/\/$/, '');
 const results = []; const ok = (n, c, i = '') => { results.push(c); console.log(`${c ? 'PASS' : 'FAIL'} · ${n}${i ? ' · ' + i : ''}`); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn, ms, step = 500) { const end = Date.now() + ms; while (Date.now() < end) { const v = await fn().catch(() => null); if (v) return v; await wait(step); } return null; }
 
 (async () => {
   const { generateVapidKeys } = await import(path.join(ROOT, 'push-server/src/webpush.js'));
-  const keys = await generateVapidKeys(); const code = 'test-' + Math.random().toString(36).slice(2, 10);
+  const keys = await generateVapidKeys();
+  const code = REMOTE ? (/^REGISTRATION_CODE=(.*)$/m.exec(fs.readFileSync(path.join(ROOT, 'push-server/.dev.vars'), 'utf8')) || [])[1] : 'test-' + Math.random().toString(36).slice(2, 10);
   const procs = [];
-  const start = (args, env) => { const p = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); procs.push(p); p.stdout.on('data', (d) => process.env.DEBUG && process.stdout.write('[srv] ' + d)); return p; };
-  start(['server.mjs'], { PORT: '8765' });
-  start(['push-server/dev.mjs'], { PUSH_PORT: '8787', VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, REGISTRATION_CODE: code, ALLOWED_ORIGINS: APP });
+  const start = (args, env) => { const p = spawn(process.execPath, args, { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] }); procs.push(p); p.stdout.on('data', (d) => process.env.DEBUG_PUSH && process.stdout.write('[srv] ' + d)); return p; };
+  if (!REMOTE) start(['server.mjs'], { PORT: '8765' });
+  if (!REMOTE) start(['push-server/dev.mjs'], { PUSH_PORT: '8787', VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, REGISTRATION_CODE: code, ALLOWED_ORIGINS: APP });
   const stopAll = () => { for (const p of procs) { try { p.kill(); } catch { /* déjà arrêté */ } } };
   process.on('exit', stopAll);
   try {
@@ -46,11 +50,11 @@ async function until(fn, ms, step = 500) { const end = Date.now() + ms; while (D
     ok('Notification test acceptée par le service push réel', tr.status === 200 && tj.ok && tj.status >= 200 && tj.status < 300, `HTTP ${tj.status}`);
     await wait(6000);
     // 2) Notification planifiée : rappel injecté pour la minute en cours, envoyé par la tâche de chaque minute.
-    const due = Math.ceil(Date.now() / 60000) * 60000 - 5000 + (Date.now() % 60000 > 50000 ? 60000 : 0);
+    const due = Math.ceil(Date.now() / 60000) * 60000 - 5000 + (Date.now() % 60000 > 50000 ? 60000 : 0) + (REMOTE ? 180000 : 0);
     const item = { id: 'test-cron', k: 'bilan', d: new Date().toISOString().slice(0, 10), l: '00:00', z: 'Europe/Paris', s: due, t: due, a: 0, u: 15, ti: 'Rappel planifié (test)', b: 'Envoyé par la tâche de chaque minute', g: 'ndne-cron-test', c: 1, url: './index.html#rappels' };
     const sr = await fetch(PUSH + '/schedule', { method: 'PUT', headers: auth, body: JSON.stringify({ items: [item] }) });
     ok('Rappel planifié enregistré sur le serveur', sr.status === 200, `prévu à ${new Date(due).toISOString().slice(11, 19)} UTC`);
-    await wait(Math.max(0, due - Date.now()) + 8000);
+    await wait(Math.max(0, due - Date.now()) + (REMOTE ? 25000 : 8000));
     // Réouverture d'une page uniquement pour LIRE les notifications affichées par le service worker.
     page = await ctx.newPage(); await page.goto(APP + '/index.html#rappels'); await page.waitForTimeout(1000);
     const shown = await until(() => page.evaluate(async () => { const reg = await navigator.serviceWorker.ready; const n = await reg.getNotifications(); return n.length >= 2 ? n.map((x) => ({ title: x.title, tag: x.tag, body: x.body })) : null; }), 15000) || await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((x) => ({ title: x.title, tag: x.tag })));
@@ -64,6 +68,7 @@ async function until(fn, ms, step = 500) { const end = Date.now() + ms; while (D
     const cal = await (await fetch(calUrl)).text();
     ok('Abonnement calendrier servi (Europe/Paris, alertes)', cal.startsWith('BEGIN:VCALENDAR') && cal.includes('TZID:Europe/Paris') && (cal.match(/BEGIN:VALARM/g) || []).length > 50, calUrl.replace(/k=.*/, 'k=…'));
     // 4) Désabonnement
+    if (!(await page.isVisible('[data-act=nc-disconnect]'))) console.log('ÉTAT PUSH AVANT DÉCONNEXION', JSON.stringify(await page.evaluate(() => { const p = window.__ndne.store.get().notifCenter.push; return { status: p.status, error: p.error, id: p.id }; })), page.url());
     await page.click('[data-act=nc-disconnect]'); await page.waitForTimeout(1500);
     const after = await fetch(PUSH + '/status', { headers: auth });
     ok('Déconnexion : abonnement supprimé du serveur et de l\'appareil', after.status === 401 && await page.evaluate(async () => !(await (await navigator.serviceWorker.ready).pushManager.getSubscription())));

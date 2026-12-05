@@ -4,9 +4,18 @@ name = "sixty-days-push"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"
 
-# Une exécution par minute : envoie les rappels de la minute écoulée.
+# Filet de sécurité toutes les 5 minutes : l'envoi à l'heure exacte est fait par l'alarme du Durable Object.
 [triggers]
-crons = ["* * * * *"]
+crons = ["*/5 * * * *"]
+
+# Abonnements et planning : Durable Object « Scheduler » (stockage SQLite, cohérence forte, offre gratuite).
+[[durable_objects.bindings]]
+name = "SCHED"
+class_name = "Scheduler"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Scheduler"]
 
 [vars]
 ALLOWED_ORIGINS = "https://karim2193.github.io,http://localhost:5173"
@@ -15,7 +24,7 @@ MAX_SUBSCRIPTIONS = "5"
 # Clé PUBLIQUE VAPID (pas un secret) : à remplacer par celle affichée par `npm run push:keys`.
 VAPID_PUBLIC_KEY = "BOPBHno8I-DXvy7D8d76R1L1L8N6_EM25Xv-fCS6kfshp45ILnGhvkBPgBI3W4huEoIrvPOmB3nWe6cA3uurK2I"
 
-# Stockage des abonnements : namespace KV « sixty-days-push-KV » (identifiant, pas un secret).
+# Namespace KV « sixty-days-push-KV » (identifiant, pas un secret). Conservé tel quel ; le stockage actif est le Durable Object.
 [[kv_namespaces]]
 binding = "KV"
 id = "95890c985fc94b0880dc3073e8882cbf"
