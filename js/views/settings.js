@@ -14,7 +14,7 @@ import { CSV_COLUMNS as TR_COLS } from '../trading.js';
 import { CARDIO_LABEL, paceOf, fmtPace } from '../program60.js';
 import { PRAYERS } from '../prayers.js';
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.0.1';
 
 export function render() {
   const s = store.get(); const T = s.targets;

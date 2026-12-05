@@ -1,8 +1,10 @@
 // Tests fonctionnels de bout en bout (iPhone 14 émulé), avec fermeture/réouverture réelle du navigateur.
-const { chromium, devices } = require('playwright');
+const pw = require('playwright'); const { devices } = pw;
+const ENGINE = process.env.BROWSER || 'chromium'; // BROWSER=webkit : moteur de Safari (iOS)
+const chromium = pw[ENGINE];
 const fs = require('fs');
 const URL0 = process.env.APP_URL || 'http://localhost:8765/index.html';
-const DIR = '/tmp/ndne-profile'; fs.rmSync(DIR, { recursive: true, force: true });
+const DIR = '/tmp/ndne-profile-' + ENGINE; fs.rmSync(DIR, { recursive: true, force: true });
 const results = []; const errors = [];
 const ok = (name, cond, info = '') => { results.push({ name, pass: !!cond, info }); console.log((cond ? 'PASS' : 'FAIL') + ' · ' + name + (info ? ' · ' + info : '')); };
 async function open() {
@@ -438,6 +440,14 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   const dpage = await ctx.newPage(); await dpage.setViewportSize({ width: 1440, height: 900 }); await dpage.goto(URL0); await dpage.waitForSelector('#dash-score');
   ok('Ordinateur : barre latérale avec les 17 modules, tableau de bord en grille', await dpage.isVisible('.nav-side') && (await dpage.$$('.nav-side button')).length === 17 && !(await dpage.isVisible('.tabbar .nb')) && (await dpage.evaluate(() => getComputedStyle(document.querySelector('.dash')).display)) === 'grid');
   await dpage.screenshot({ path: '/tmp/e2e_desktop.png' }); await dpage.close();
+  // Saisie protégée : un re-rendu en arrière-plan pendant la frappe ne perd ni le texte ni le focus
+  await page.evaluate(() => location.hash = '#journal'); await page.waitForSelector('#jn-form');
+  await page.click('[data-f=gratitude]'); await page.keyboard.type('Ma famille');
+  await page.evaluate(() => window.__ndne.store.update(() => {})); await page.waitForTimeout(300);
+  const kept = await page.evaluate(() => [document.activeElement?.dataset?.f, document.activeElement?.value]);
+  await page.waitForTimeout(600); s = await S(page);
+  ok('Saisie protégée pendant un re-rendu (texte, focus et enregistrement)', kept[0] === 'gratitude' && kept[1] === 'Ma famille' && s.days[today].journal.gratitude === 'Ma famille', JSON.stringify(kept));
+  await page.evaluate(() => document.activeElement.blur());
   ok('Hors ligne : nouveaux modules en cache', await page.evaluate(async () => !!(await caches.match('./js/milestones.js')) && !!(await caches.match('./js/rebuild.js')) && !!(await caches.match('./js/cycle.js')) && !!(await caches.match('./js/prayers.js')) && !!(await caches.match('./js/views/trading.js'))));
   ok('Aucune erreur JavaScript', errors.length === 0, errors.join(' | '));
   await ctx.close();

@@ -52,7 +52,29 @@ function route() {
 let raf = 0;
 function scheduleRender() { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); }
 
+// Un re-rendu (rappel, sauvegarde, minuit…) pendant la saisie remplacerait le champ et effacerait le texte tapé.
+// On mémorise le champ actif, puis on le restaure (texte, curseur, focus) et on enregistre sa valeur.
+function typingField() {
+  const ae = document.activeElement;
+  return ae && main()?.contains(ae) && ae.matches('[data-chg]') && (ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !/^(checkbox|radio|range|file)$/.test(ae.type))) ? ae : null;
+}
+const fieldSelector = (el) => el.tagName.toLowerCase() + Object.entries(el.dataset).map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}="${CSS.escape(v)}"]`).join('');
 function render() {
+  const tf = typingField();
+  const keep = tf ? { sel: fieldSelector(tf), value: tf.value, a: tf.selectionStart, b: tf.selectionEnd } : null;
+  try { renderNow(); } finally {
+    if (keep) {
+      const n = main().querySelector(keep.sel);
+      if (n) {
+        const changed = n.value !== keep.value;
+        if (changed) n.value = keep.value;
+        n.focus({ preventScroll: true }); try { n.setSelectionRange(keep.a, keep.b); } catch { /* type sans curseur */ }
+        if (changed) { const fn = ACTIONS[n.dataset.chg]; if (fn) Promise.resolve().then(() => fn(n, { type: 'restore' })).catch((e) => console.error(e)); }
+      }
+    }
+  }
+}
+function renderNow() {
   const s = store.get();
   const nav = document.getElementById('nav');
   if (!s.profile) { nav.hidden = true; renderOnboarding(); return; }
@@ -113,6 +135,12 @@ function renderOnboarding() {
 }
 
 // ——— Délégation d'événements ———
+// Safari (iOS/macOS) ne retire pas le focus d'un champ quand on touche un bouton : l'événement « change »
+// ne partirait jamais et la saisie serait perdue au re-rendu. On valide donc le champ actif avant toute action.
+document.addEventListener('click', (e) => {
+  const ae = document.activeElement;
+  if (ae && ae !== e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && ae.matches('[data-chg]') && !ae.contains(e.target)) ae.blur();
+}, true);
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;

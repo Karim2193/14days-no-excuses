@@ -12,4 +12,4 @@ createServer(async (req, res) => {
   if (!file.startsWith(ROOT)) { res.writeHead(403).end(); return; }
   try { const data = await readFile(file); res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' }).end(data); }
   catch { res.writeHead(404).end('404'); }
-}).listen(PORT, () => console.log(`14 DAYS — NO EXCUSES : http://localhost:${PORT}`));
+}).listen(PORT, () => console.log(`60 DAYS — REBUILD YOURSELF : http://localhost:${PORT}`));

@@ -1,6 +1,6 @@
 // Service worker : app 100 % hors ligne (cache des fichiers) + clic sur notification.
 // IMPORTANT : incrémenter VERSION à chaque déploiement. Les données (IndexedDB) ne sont jamais touchées.
-const VERSION = 'ndne-v2.0.0';
+const VERSION = 'ndne-v2.0.1';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
   './js/app.js', './js/util.js', './js/brand.js', './js/cycle.js', './js/milestones.js', './js/rebuild.js', './js/tracking.js', './js/foods.js', './js/nutrition.js', './js/meals.js', './js/training.js', './js/score.js',
@@ -9,11 +9,12 @@ const ASSETS = [
   './js/views/body.js', './js/views/report.js', './js/views/settings.js', './js/views/onboarding.js',
   './js/program60.js', './js/discipline.js', './js/prayers.js', './js/csv.js', './js/crm.js', './js/trading.js', './js/ideas.js', './js/shop.js', './js/reviews.js',
   './js/views/dash.js', './js/views/discipline.js', './js/views/prieres.js', './js/views/journal.js', './js/views/kd.js', './js/views/trading.js', './js/views/business.js', './js/views/bilans.js', './js/views/plus.js',
-  './js/vendor/zxing.min.js', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
+  './js/vendor/zxing.min.js', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache: 'reload' : on contourne le cache HTTP (GitHub Pages garde les fichiers 10 min) pour ne jamais mélanger deux versions.
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
