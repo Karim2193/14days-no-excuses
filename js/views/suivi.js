@@ -3,7 +3,7 @@
 import { dateKey, addDays, esc, r0, r1, fmtDate, parseKey, pad, num, fmtKg, nowMinutes } from '../util.js';
 import { icon, toast, sheet, closeSheet } from '../ui.js';
 import * as store from '../store.js';
-import { dayScore, challengeIndex, keyForIndex, totals, SUCCESS, CHALLENGE_DAYS } from '../score.js';
+import { dayScore, challengeIndex, keyForIndex, totals, SUCCESS, challengeDays, inChallenge } from '../score.js';
 import { isTrainingType, TYPE_LABEL } from '../training.js';
 import { waterTarget } from '../nutrition.js';
 import { MEALS } from '../meals.js';
@@ -17,13 +17,13 @@ const SIGN = (x) => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(1
 function calendar14(s) {
   const today = dateKey();
   const cells = [];
-  for (let i = 1; i <= CHALLENGE_DAYS; i++) {
+  for (let i = 1; i <= challengeDays(s); i++) {
     const k = keyForIndex(s, i); const st = dayStatus(s, k);
     const cls = ['d14', st.status, st.recovery ? 'rec' : '', k === today ? 'today' : '', k === state.date ? 'sel' : ''].join(' ');
     cells.push(`<button class="${cls}" data-act="j-date" data-k="${k}" ${k > today ? 'disabled' : ''} aria-label="Jour ${i} : ${st.label}${st.recovery ? ', récupération' : ''}">
       <small>J${i}</small><b>${parseKey(k).getDate()}</b><i>${st.status === 'future' ? '' : st.score != null ? st.score : ''}</i>${st.recovery ? '<em>R</em>' : ''}</button>`);
   }
-  return `<section class="card"><div class="card-h"><h3>Mes 14 jours</h3><button class="link" data-act="nav" data-v="stats">Statistiques</button></div>
+  return `<section class="card"><div class="card-h"><h3>Mes ${challengeDays(s)} jours</h3><button class="link" data-act="nav" data-v="stats">Statistiques</button></div>
     <div class="cal14">${cells.join('')}</div>
     <div class="legend"><span class="lg ok"></span>complète <span class="lg mid"></span>partielle <span class="lg ko"></span>non renseignée <span class="nw"><span class="lg rec">R</span> récupération</span></div>
     <p class="fine">Touche un jour pour voir et corriger tout son historique.</p></section>`;
@@ -55,7 +55,7 @@ export function render() {
   return `<header class="topbar"><div class="title">Suivi</div><div class="row gap-s"><button class="iconbtn" data-act="nav" data-v="stats" aria-label="Statistiques">${icon('chart')}</button><button class="iconbtn" data-act="nav" data-v="body" aria-label="Corps">${icon('body')}</button></div></header>
   ${calendar14(s)}
 
-  <section class="card day-head"><div class="card-h"><div><h3>${k === today ? 'Aujourd\'hui' : fmtDate(k)}</h3><small class="muted">${sc.index >= 1 && sc.index <= 14 ? `Jour ${sc.index}/14 · ${prog ? esc(TYPE_LABEL[prog.type]) : ''}` : 'Hors challenge'}${isPast ? ' · modification d\'un jour passé' : ''}</small></div>
+  <section class="card day-head"><div class="card-h"><div><h3>${k === today ? 'Aujourd\'hui' : fmtDate(k)}</h3><small class="muted">${inChallenge(s, sc.index) ? `Jour ${sc.index}/${challengeDays(s)} · ${prog ? esc(TYPE_LABEL[prog.type]) : ''}` : 'Hors challenge'}${isPast ? ' · modification d\'un jour passé' : ''}</small></div>
     <button class="score-badge ${sc.total >= SUCCESS ? 'ok' : sc.total >= 50 ? 'mid' : 'ko'}" id="j-score" data-act="score-detail" data-k="${k}">${sc.total}<small>/100</small></button></div>
     ${isPast ? `<button class="btn ghost sm" data-act="j-date" data-k="${today}">Revenir à aujourd'hui</button>` : ''}
   </section>
@@ -112,7 +112,7 @@ export function render() {
     <p class="fine">Enregistrement automatique à chaque modification.</p>
   </section>
 
-  <section class="card report ${evening ? '' : 'early'}" id="j-report"><div class="card-h"><h3>BILAN DU JOUR ${R.i >= 1 && R.i <= 14 ? R.i + '/14' : ''}</h3><button class="link" data-act="j-copy">Copier</button></div>
+  <section class="card report ${evening ? '' : 'early'}" id="j-report"><div class="card-h"><h3>BILAN DU JOUR ${inChallenge(s, R.i) ? R.i + '/' + challengeDays(s) : ''}</h3><button class="link" data-act="j-copy">Copier</button></div>
     ${evening ? '' : '<p class="fine">Le bilan complet s\'affiche à partir de 19 h. Voici l\'état actuel :</p>'}
     <div class="rep-grid">
       <div><span>Poids</span><b>${R.weight != null ? fmtKg(R.weight) : '—'}</b><small>${R.fromStart != null ? SIGN(R.fromStart) + ' kg depuis le départ' : 'non pesé'}</small></div>

@@ -219,6 +219,10 @@ export function cookedHint(it) {
   return `≈ ${r0(it.g * f.cook)} g cuit`;
 }
 
+// Découpage du cycle en semaines (la dernière peut être incomplète : 60 jours = 8 semaines + 4 jours).
+export const weekCount = (n) => Math.ceil(n / 7);
+export const weekRange = (w, n) => [(w - 1) * 7 + 1, Math.min(w * 7, n)];
+
 export function shoppingList(plan, fromDay, toDay) {
   const agg = {};
   for (let d = fromDay; d <= toDay; d++) {

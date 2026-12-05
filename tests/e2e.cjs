@@ -22,7 +22,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Validation du formulaire (âge vide refusé)', await page.isVisible('#pf-err'));
   await page.fill('[name=age]', '23');
   ok('Formulaire pré-rempli avec le vrai profil (23 ans, 174 cm, 77 kg)', (await page.inputValue('[name=age]')) === '23' && (await page.inputValue('[name=height]')) === '174' && (await page.inputValue('[name=weight]')) === '77');
-  await page.selectOption('[name=sessions]', '4'); await page.check('input[value=lactose]', { force: true }); await page.fill('[name=dislikes]', 'saumon');
+  await page.selectOption('[name=sessions]', '4'); await page.click('label.chip:has(input[value=lactose])'); await page.fill('[name=dislikes]', 'saumon');
   await page.click('#profile-form button[type=submit]'); await page.waitForSelector('#ob-go');
   const resTxt = await page.textContent('.results');
   ok('Calcul BMR Mifflin (10×77+6,25×174−5×23+5 = 1747,5)', resTxt.includes('1748'), 'BMR affiché');
@@ -270,6 +270,17 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Statut du jour (partielle / complète / non renseignée)', ['partial', 'empty', 'complete'].includes(st1), st1);
   await page.evaluate(() => location.hash = '#nutrition'); await page.waitForSelector('.meal');
   await page.click('[data-act=copy-from][data-meal=b]').catch(() => {});
+  // Étape 0 (60 DAYS) : une donnée au format v1 est sauvegardée intégralement AVANT la migration v2, puis migrée sans perte.
+  await page.evaluate(async () => { const st = window.__ndne.store; st.update((x) => { x.schema = 1; delete x.challengeDays; delete x.cycles; }, { silent: true }); await st.saveNow(); });
+  const v1Days = JSON.stringify((await S(page)).days);
+  await page.reload(); await page.waitForSelector('#main .view'); await page.waitForTimeout(300);
+  s = await S(page);
+  ok('Migration v2 : schéma 2, cycle de 14 jours, aucune archive', s.schema === 2 && s.challengeDays === 14 && Array.isArray(s.cycles) && s.cycles.length === 0);
+  ok('Migration v2 : journal intact', JSON.stringify(s.days) === v1Days);
+  const bk = await page.evaluate(async () => { const st = window.__ndne.store; const l = await st.listBackups(); const b = l.find((x) => x.reason === 'avant-migration-v1-vers-v2'); const full = b ? await st.readBackup(b.key) : null; return { n: l.length, days: full ? JSON.stringify(full.state.days) : null, schema: full?.state.schema }; });
+  ok('Copie de sécurité créée avant migration (données v1 complètes)', bk.days === v1Days && bk.schema === 1, `${bk.n} copie(s)`);
+  await page.evaluate(() => location.hash = '#suivi'); await page.waitForSelector('.cal14');
+  ok('Après migration : calendrier toujours sur 14 jours', (await page.$$('.cal14 .d14')).length === 14);
   ok('Aucune erreur JavaScript', errors.length === 0, errors.join(' | '));
   await ctx.close();
   fs.writeFileSync('/tmp/e2e-results.json', JSON.stringify(results, null, 1));

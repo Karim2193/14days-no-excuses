@@ -2,12 +2,18 @@
 import { dateKey, addDays, diffDays, clamp, r0 } from './util.js';
 import { programDay, isTrainingType, sessionKcal } from './training.js';
 import { waterTarget } from './nutrition.js';
+import { challengeDays, DEFAULT_DAYS } from './cycle.js';
 
-export const CHALLENGE_DAYS = 14;
+export { challengeDays };
+/** @deprecated utiliser challengeDays(s) : la durée dépend du cycle en cours. */
+export const CHALLENGE_DAYS = DEFAULT_DAYS;
 export const SUCCESS = 70;
 
 export function challengeIndex(s, k = dateKey()) { return s.profile ? diffDays(s.profile.startDate, k) + 1 : 0; }
 export const keyForIndex = (s, i) => addDays(s.profile.startDate, i - 1);
+export const inChallenge = (s, i) => i >= 1 && i <= challengeDays(s);
+// Jour du programme pour l'indice i (au-delà de la fin, le programme reboucle).
+export const programIndex = (s, i) => ((i - 1) % challengeDays(s)) + 1;
 
 export function totals(d) {
   const t = { kcal: 0, p: 0, c: 0, f: 0, fi: 0 };
@@ -53,7 +59,7 @@ export function sportKcal(s, d, prog) {
 export function dayScore(s, k) {
   const d = s.days[k];
   const i = challengeIndex(s, k);
-  const prog = i >= 1 ? programDay(s.profile, ((i - 1) % 14) + 1) : null;
+  const prog = i >= 1 ? programDay(s.profile, programIndex(s, i)) : null;
   const T = s.targets;
   const parts = [];
   // Nutrition (30)
@@ -105,7 +111,7 @@ export function dayScore(s, k) {
 // Statistiques sur la période écoulée du challenge.
 export function stats(s, today = dateKey()) {
   const iToday = challengeIndex(s, today);
-  const last = Math.min(iToday, CHALLENGE_DAYS);
+  const last = Math.min(iToday, challengeDays(s));
   const rows = [];
   for (let i = 1; i <= Math.max(0, last); i++) {
     const k = keyForIndex(s, i);
@@ -130,7 +136,7 @@ export function stats(s, today = dateKey()) {
   }
   const missed = closed.filter((r) => r.prog && isTrainingType(r.prog.type) && !s.days[r.k]?.workout?.converted && workoutProgress(s.days[r.k], r.prog).ratio < 0.5);
   const sessionsDone = rows.filter((r) => r.prog && isTrainingType(r.prog.type) && workoutProgress(s.days[r.k], r.prog).ratio >= 0.5).length;
-  const sessionsPlanned = Array.from({ length: CHALLENGE_DAYS }, (_, x) => programDay(s.profile, x + 1)).filter((p) => isTrainingType(p.type)).length;
+  const sessionsPlanned = Array.from({ length: challengeDays(s) }, (_, x) => programDay(s.profile, x + 1)).filter((p) => isTrainingType(p.type)).length;
   return { rows, closed, scored, avg7, avgAll, best, worst, successes, regularity, streak, missed, sessionsDone, sessionsPlanned, iToday };
 }
 

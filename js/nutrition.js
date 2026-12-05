@@ -14,7 +14,7 @@ export function bmrMifflin({ weight, height, age, sex }) {
   return 10 * weight + 6.25 * height - 5 * age + (sex === 'F' ? -161 : 5);
 }
 
-export function computeTargets(p) {
+export function computeTargets(p, days = 14) {
   const bmr = bmrMifflin(p);
   const factor = (ACTIVITY.find((a) => a[0] === p.activity) || ACTIVITY[1])[2];
   const tdee = bmr * factor;
@@ -35,16 +35,19 @@ export function computeTargets(p) {
   const steps = p.activity === 'sedentaire' ? 8000 : 10000;
   // Estimation honnête : 7700 kcal ≈ 1 kg de graisse.
   const fatLoss14 = (deficit * 14) / 7700;
+  const fatLoss = (deficit * days) / 7700; // sur la durée du cycle
   return {
     bmr: r0(bmr), tdee: r0(tdee), factor, kcal, deficit: r0(deficit), protein, fat, carbs, water, waterTraining: water + 500,
     steps, bmi: Math.round(bmi * 10) / 10, fatLoss14: Math.round(fatLoss14 * 10) / 10,
+    days, fatLoss: Math.round(fatLoss * 10) / 10,
   };
 }
 
-// Analyse réaliste de l'objectif « -3 kg en 14 jours ».
+// Analyse réaliste de l'objectif de poids sur la durée du cycle.
 export function goalAnalysis(profile, t) {
   const wanted = profile.weight - profile.goalWeight;
-  const fat = t.fatLoss14;
+  const days = t.days || 14;
+  const fat = t.fatLoss ?? t.fatLoss14;
   // Une partie de la baisse initiale vient de l'eau/glycogène/contenu digestif (souvent 0,5 à 1,5 kg).
   const scaleLow = Math.round((fat + 0.5) * 10) / 10;
   const scaleHigh = Math.round((fat + 1.5) * 10) / 10;
@@ -52,8 +55,8 @@ export function goalAnalysis(profile, t) {
   if (wanted <= 0) verdict = 'Objectif de maintien ou de prise : le programme reste en léger déficit, ajuste ton poids cible si besoin.';
   else if (wanted <= scaleLow) verdict = 'Objectif réaliste avec ce plan si tu tiens la discipline.';
   else if (wanted <= scaleHigh) verdict = 'Objectif ambitieux mais atteignable sur la balance, à condition d\'une exécution quasi parfaite (nutrition, pas, sommeil). Une partie sera de l\'eau, pas uniquement de la graisse.';
-  else verdict = 'Objectif très ambitieux pour 14 jours sans méthode dangereuse. Le plan ne réduira pas davantage les calories : vise la régularité, le reste suivra après le challenge.';
-  return { wanted: Math.round(wanted * 10) / 10, fat, scaleLow, scaleHigh, verdict };
+  else verdict = `Objectif très ambitieux pour ${days} jours sans méthode dangereuse. Le plan ne réduira pas davantage les calories : vise la régularité, le reste suivra après le challenge.`;
+  return { wanted: Math.round(wanted * 10) / 10, fat, scaleLow, scaleHigh, verdict, days };
 }
 
 export function waterTarget(t, isTrainingDay) { return isTrainingDay ? t.waterTraining : t.water; }

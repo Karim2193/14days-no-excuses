@@ -41,7 +41,7 @@ export function profileForm(p = {}, { submitLabel = 'Calculer mon plan', editing
   </form>`;
 }
 
-export function readProfileForm(form) {
+export function readProfileForm(form, days = 14) {
   const fd = new FormData(form);
   const p = {
     age: num(fd.get('age')), sex: fd.get('sex'), height: num(fd.get('height')), weight: num(fd.get('weight')),
@@ -55,12 +55,12 @@ export function readProfileForm(form) {
   if (!p.height || p.height < 130 || p.height > 230) errs.push('taille (130-230 cm)');
   if (!p.weight || p.weight < 35 || p.weight > 250) errs.push('poids actuel');
   if (!p.goalWeight || p.goalWeight < 35 || p.goalWeight > 250) errs.push('poids cible');
-  if (p.goalWeight && p.weight && p.goalWeight < p.weight * 0.9) errs.push('poids cible : plus de 10 % de perte en 14 jours n\'est pas sûr, choisis une cible plus proche');
+  if (p.goalWeight && p.weight && p.goalWeight < p.weight * 0.9) errs.push(`poids cible : plus de 10 % de perte en ${days} jours n'est pas sûr, choisis une cible plus proche`);
   return { p, errs };
 }
 
-export function resultsHTML(p) {
-  const t = computeTargets(p); const g = goalAnalysis(p, t);
+export function resultsHTML(p, days = 14) {
+  const t = computeTargets(p, days); const g = goalAnalysis(p, t);
   return `<div class="results">
     <div class="grid3">
       <div class="kpi"><span>Métabolisme de base</span><b>${t.bmr}</b><small>kcal (Mifflin-St Jeor)</small></div>
@@ -76,6 +76,6 @@ export function resultsHTML(p) {
       <div class="kpi"><span>Eau</span><b>${(t.water / 1000).toFixed(1)} L</b><small>+0,5 L jours d'entraînement</small></div>
       <div class="kpi"><span>Déficit</span><b>−${t.deficit}</b><small>kcal / jour (≈ ${Math.round(t.deficit / t.tdee * 100)} %)</small></div>
     </div>
-    <div class="note"><b>Objectif −${g.wanted} kg en 14 jours.</b> Graisse réellement perdue estimée : ≈ ${g.fat} kg. Sur la balance, on peut voir ≈ ${g.scaleLow} à ${g.scaleHigh} kg, car l'eau et le glycogène baissent aussi en début de déficit. ${esc(g.verdict)}</div>
+    <div class="note"><b>Objectif −${g.wanted} kg en ${g.days} jours.</b> Graisse réellement perdue estimée : ≈ ${g.fat} kg. Sur la balance, on peut voir ≈ ${g.scaleLow} à ${g.scaleHigh} kg, car l'eau et le glycogène baissent aussi en début de déficit. ${esc(g.verdict)}</div>
   </div>`;
 }

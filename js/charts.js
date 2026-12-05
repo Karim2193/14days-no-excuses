@@ -1,6 +1,10 @@
 // Graphiques SVG légers et interactifs (aucune dépendance) : courbes, barres, anneaux.
 import { esc } from './util.js';
 
+// Largeur par défaut de l'axe des jours = durée du cycle en cours (réglée par app.js à chaque rendu).
+let DAYS = 14;
+export function setChartDays(n) { DAYS = Math.max(2, Number(n) || 14); }
+
 export function ring(pct, { size = 120, stroke = 10, color = 'var(--green)', track = 'var(--track)', label = '', sub = '' } = {}) {
   const r = (size - stroke) / 2; const c = 2 * Math.PI * r;
   const p = Math.max(0, Math.min(1, pct));
@@ -14,9 +18,10 @@ export function ring(pct, { size = 120, stroke = 10, color = 'var(--green)', tra
 }
 
 // points : [{x (1..n), y, label}] ; opts.target ligne horizontale ; opts.xMax
-export function lineChart(points, { xMax = 14, height = 170, target = null, unit = '', color = 'var(--green)', id = 'c', yPad = 0.6, trend = null } = {}) {
+export function lineChart(points, { xMax = DAYS, height = 170, target = null, unit = '', color = 'var(--green)', id = 'c', yPad = 0.6, trend = null } = {}) {
   const W = 340, H = height, L = 34, R = 10, T = 12, B = 22;
   if (!points.length) return `<div class="chart-empty">Aucune donnée pour l'instant. Ajoute une mesure dans le journal.</div>`;
+  xMax = Math.max(xMax, ...points.map((p) => p.x));
   const ys = points.map((p) => p.y).concat(target != null ? [target] : []);
   let min = Math.min(...ys) - yPad, max = Math.max(...ys) + yPad;
   if (max - min < 1) { max += 0.5; min -= 0.5; }
@@ -37,7 +42,7 @@ export function lineChart(points, { xMax = 14, height = 170, target = null, unit
 
 export function barChart(bars, { height = 150, max = 100, id = 'b', threshold = null } = {}) {
   const W = 340, H = height, L = 6, R = 6, T = 10, B = 20;
-  const n = Math.max(bars.length, 14); const bw = (W - L - R) / n;
+  const n = Math.max(bars.length, DAYS); const bw = (W - L - R) / n;
   const sy = (v) => T + (1 - v / max) * (H - T - B);
   const th = threshold != null ? `<line x1="${L}" x2="${W - R}" y1="${sy(threshold)}" y2="${sy(threshold)}" class="target"/>` : '';
   const rects = bars.map((b, i) => {
@@ -71,10 +76,11 @@ export function bindTips(root) {
 
 // Plusieurs courbes sur une même échelle (ex : sommeil h, récupération /10, performance /10).
 // series : [{ name, color, points: [{x, y, label}] }]
-export function multiLine(series, { xMax = 14, height = 170, yMin = 0, yMax = 10, id = 'ml', unit = '' } = {}) {
+export function multiLine(series, { xMax = DAYS, height = 170, yMin = 0, yMax = 10, id = 'ml', unit = '' } = {}) {
   const W = 340, H = height, L = 28, R = 10, T = 12, B = 22;
   const all = series.flatMap((s) => s.points);
   if (!all.length) return `<div class="chart-empty">Pas encore assez de données.</div>`;
+  xMax = Math.max(xMax, ...all.map((p) => p.x));
   const sx = (x) => L + ((x - 1) / Math.max(1, xMax - 1)) * (W - L - R);
   const sy = (y) => T + (1 - (Math.max(yMin, Math.min(yMax, y)) - yMin) / (yMax - yMin)) * (H - T - B);
   const grid = [0, 0.5, 1].map((f) => { const v = yMin + f * (yMax - yMin); const y = sy(v); return `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" class="grid"/><text x="${L - 4}" y="${y + 3}" text-anchor="end" class="axis">${Math.round(v)}</text>`; }).join('');

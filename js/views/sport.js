@@ -3,7 +3,7 @@ import { dateKey, esc, r0, num, fmtDate, addDays } from '../util.js';
 import { programDay, isTrainingType, TYPE_LABEL, CARDIO_TYPES, INTENSITIES, cardioKcal, sessionKcal } from '../training.js';
 import { icon, sheet, closeSheet, toast, seg } from '../ui.js';
 import * as store from '../store.js';
-import { challengeIndex, keyForIndex, workoutProgress, workoutMinutes } from '../score.js';
+import { challengeIndex, keyForIndex, workoutProgress, workoutMinutes, challengeDays, programIndex } from '../score.js';
 import { nowHHMM } from '../tracking.js';
 import { EXCUSES, excuseReply, LINES } from '../coach.js';
 import { pick } from '../util.js';
@@ -15,7 +15,7 @@ function lastPerf(s, name, beforeKey) {
   const keys = Object.keys(s.days).filter((k) => k < beforeKey).sort().reverse();
   for (const k of keys) {
     const i = challengeIndex(s, k); if (i < 1) continue;
-    const prog = programDay(s.profile, ((i - 1) % 14) + 1);
+    const prog = programDay(s.profile, programIndex(s, i));
     const idx = prog.ex.findIndex((e) => e.name === name);
     const sets = s.days[k].workout?.ex?.[idx]?.sets?.filter((x) => x && (x.kg || x.reps));
     if (idx >= 0 && sets?.length) return { k, sets };
@@ -33,7 +33,7 @@ function prevSameSession(s, prog, beforeKey) {
   const keys = Object.keys(s.days).filter((k) => k < beforeKey).sort().reverse();
   for (const k of keys) {
     const i = challengeIndex(s, k); if (i < 1) continue;
-    const p = programDay(s.profile, ((i - 1) % 14) + 1);
+    const p = programDay(s.profile, programIndex(s, i));
     if (p.code === prog.code) { const v = sessionVolume(s.days[k], p); if (v > 0 || workoutProgress(s.days[k], p).done) return { k, v, min: Math.round(workoutMinutes(s.days[k], p)), rpe: s.days[k].workout?.rpe }; }
   }
   return null;
@@ -51,7 +51,7 @@ function startRest(sec) {
 export function render() {
   const s = store.get();
   const ci = challengeIndex(s);
-  if (!state.day) state.day = Math.min(14, Math.max(1, ci));
+  if (!state.day) state.day = Math.min(challengeDays(s), Math.max(1, ci));
   const tabs = seg('sp-tab', [['jour', 'Séance'], ['cardio', 'Cardio'], ['prog', 'Programme'], ['hist', 'Historique']], state.tab);
   let body = state.tab === 'jour' ? renderSession(s) : state.tab === 'cardio' ? renderCardio(s) : state.tab === 'prog' ? renderProgram(s) : renderHistory(s);
   return `<header class="topbar"><div class="title">Sport</div></header>${tabs}${body}`;
@@ -64,7 +64,7 @@ function renderSession(s) {
   const wp = workoutProgress(d, prog);
   const editable = k <= today;
   const isTrain = isTrainingType(prog.type);
-  const dayChips = Array.from({ length: 14 }, (_, x) => { const p = programDay(s.profile, x + 1); return `<button class="${x + 1 === dn ? 'on' : ''} t-${p.type}" data-act="sp-day" data-v="${x + 1}">J${x + 1}</button>`; }).join('');
+  const dayChips = Array.from({ length: challengeDays(s) }, (_, x) => { const p = programDay(s.profile, x + 1); return `<button class="${x + 1 === dn ? 'on' : ''} t-${p.type}" data-act="sp-day" data-v="${x + 1}">J${x + 1}</button>`; }).join('');
   const kcal = sessionKcal(prog.met, s.profile.weight, prog.duration);
   const express = d.workout?.express && prog.type === 'muscu';
   const exList = prog.ex.map((e, i) => {
@@ -122,13 +122,13 @@ function renderCardio(s) {
 
 function renderProgram(s) {
   const ci = challengeIndex(s);
-  const rows = Array.from({ length: 14 }, (_, x) => {
+  const rows = Array.from({ length: challengeDays(s) }, (_, x) => {
     const p = programDay(s.profile, x + 1); const k = keyForIndex(s, x + 1); const d = s.days[k];
     const wp = workoutProgress(d, p); const isT = isTrainingType(p.type);
     const status = !isT ? 'planifié' : d?.workout?.converted ? 'converti' : wp.ratio >= 1 ? 'fait ✓' : x + 1 < ci ? (wp.ratio >= 0.5 ? 'partiel' : 'manqué') : x + 1 === ci ? 'aujourd\'hui' : 'à venir';
     return `<li class="t-${p.type} ${status === 'manqué' ? 'ko' : status.startsWith('fait') ? 'ok' : ''}"><button data-act="sp-open" data-v="${x + 1}"><span class="dn">J${x + 1}</span><span class="grow"><b>${esc(p.title)}</b><small>${fmtDate(k)} · ~${p.duration} min</small></span><span class="pill">${status}</span></button></li>`;
   });
-  const remaining = Array.from({ length: 14 }, (_, x) => programDay(s.profile, x + 1)).filter((p, x) => isTrainingType(p.type) && x + 1 >= Math.max(1, ci)).length;
+  const remaining = Array.from({ length: challengeDays(s) }, (_, x) => programDay(s.profile, x + 1)).filter((p, x) => isTrainingType(p.type) && x + 1 >= Math.max(1, ci)).length;
   return `<section class="card"><div class="row between"><b>${remaining} séance(s) restante(s)</b><span class="small muted">progression semaine 2 : +charge ou +reps</span></div></section><ul class="proglist">${rows.join('')}</ul>`;
 }
 
@@ -136,7 +136,7 @@ function renderHistory(s) {
   const perEx = {};
   for (const k of Object.keys(s.days).sort()) {
     const i = challengeIndex(s, k); if (i < 1) continue;
-    const prog = programDay(s.profile, ((i - 1) % 14) + 1);
+    const prog = programDay(s.profile, programIndex(s, i));
     prog.ex.forEach((e, idx) => {
       if (!e.load) return;
       const sets = s.days[k].workout?.ex?.[idx]?.sets?.filter((x) => x && num(x.kg) != null);

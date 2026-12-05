@@ -6,6 +6,8 @@ import { dateKey, hhmmToMin, nowMinutes, addDays, pad } from './util.js';
 import { reminderText, reminderShouldFire } from './coach.js';
 import * as store from './store.js';
 import { programDay, isTrainingType } from './training.js';
+import { challengeDays } from './cycle.js';
+import { BRAND } from './brand.js';
 
 export const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -46,7 +48,7 @@ export function check(onFire, now = new Date()) {
     const body = reminderText(s, r, now);
     fired.push({ r, body, late });
     store.update((st) => { st.settings.lastFired[key] = Date.now(); }, { silent: true });
-    if (!late) show(`14 DAYS — ${r.label}`, body, r.id);
+    if (!late) show(`${BRAND.short} — ${r.label}`, body, r.id);
   }
   // Nettoyage des anciennes clés
   const keep = addDays(k, -3);
@@ -68,10 +70,11 @@ export function stop() { if (timer) clearInterval(timer); timer = null; }
 const icsEsc = (t) => String(t).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\;');
 const stamp = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
 export function buildICS(s) {
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//14DAYS NO EXCUSES//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:14 DAYS — NO EXCUSES'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//14DAYS NO EXCUSES//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${BRAND.name}`];
+  const n = challengeDays(s);
   const now = new Date();
   const today = dateKey();
-  for (let i = 1; i <= 14; i++) {
+  for (let i = 1; i <= n; i++) {
     const k = addDays(s.profile.startDate, i - 1);
     if (k < today) continue;
     const prog = programDay(s.profile, i);
@@ -87,7 +90,7 @@ export function buildICS(s) {
       if (r.id === 'sport') desc = isTrainingType(prog.type) ? `${prog.title} (~${prog.duration} min). ${r.text}` : 'Jour de récupération : marche + étirements.';
       if (r.id === 'seance_nv') desc = 'Si ta séance n\'est pas validée dans l\'app : tu y vas maintenant. Version express si besoin.';
       lines.push('BEGIN:VEVENT', `UID:${k}-${r.id}@14days-no-excuses`, `DTSTAMP:${stamp(now)}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
-        `SUMMARY:${icsEsc(`J${i}/14 · ${r.label}`)}`, `DESCRIPTION:${icsEsc(desc)}`,
+        `SUMMARY:${icsEsc(`J${i}/${n} · ${r.label}`)}`, `DESCRIPTION:${icsEsc(desc)}`,
         'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(r.label)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
     }
   }

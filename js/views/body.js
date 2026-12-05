@@ -3,7 +3,7 @@ import { dateKey, esc, fmtKg, fmtDate, num, r1 } from '../util.js';
 import { lineChart } from '../charts.js';
 import { icon, toast, confirmSheet, sheet } from '../ui.js';
 import * as store from '../store.js';
-import { weightSeries, measureSeries, challengeIndex } from '../score.js';
+import { weightSeries, measureSeries, challengeIndex, challengeDays } from '../score.js';
 
 export const state = { photos: null, urls: [], pose: 'face' };
 export const MEAS = [['waist', 'Tour de taille'], ['belly', 'Tour de ventre (nombril)'], ['hips', 'Tour de hanches'], ['chest', 'Tour de poitrine'], ['arm', 'Tour de bras'], ['thigh', 'Tour de cuisse']];
@@ -13,7 +13,7 @@ export const POSES = [['face', 'Face'], ['profil', 'Profil'], ['dos', 'Dos']];
 export function weeklyTable(s) {
   const rows = [['weight', 'Poids', 'kg'], ...MEAS.map(([f, l]) => { const x = l.replace('Tour de ', '').replace(' (nombril)', ''); return [f, x[0].toUpperCase() + x.slice(1), 'cm']; })];
   return rows.map(([f, l, u]) => {
-    const ser = Object.keys(s.days).filter((k) => s.days[k][f] != null).sort().map((k) => ({ i: challengeIndex(s, k), v: s.days[k][f] })).filter((x) => x.i >= 1 && x.i <= 14);
+    const ser = Object.keys(s.days).filter((k) => s.days[k][f] != null).sort().map((k) => ({ i: challengeIndex(s, k), v: s.days[k][f] })).filter((x) => x.i >= 1 && x.i <= challengeDays(s));
     const start = f === 'weight' ? (ser.find((x) => x.i === 1)?.v ?? s.profile.weight) : ser[0]?.v ?? null;
     const w1 = ser.filter((x) => x.i <= 7).pop()?.v ?? null; const w2 = ser.filter((x) => x.i >= 8).pop()?.v ?? null;
     const last = w2 ?? w1; const diff = start != null && last != null ? r1(last - start) : null;
@@ -26,7 +26,7 @@ export function render() {
   const ws = weightSeries(s).filter((x) => x.i >= 1);
   const pts = ws.map((x) => ({ x: x.i, y: x.w, label: `${fmtDate(x.k, false)} : ${x.w} kg` }));
   const trend = ws.map((x, i) => { const a = ws.slice(Math.max(0, i - 2), i + 1); return { x: x.i, y: a.reduce((t, z) => t + z.w, 0) / a.length }; });
-  const xMax = Math.max(14, ...ws.map((x) => x.i));
+  const xMax = Math.max(challengeDays(s), ...ws.map((x) => x.i));
   const first = ws[0]?.w ?? p.weight; const last = ws[ws.length - 1]?.w ?? p.weight;
   const tLast = trend[trend.length - 1]?.y ?? p.weight;
   return `<header class="topbar"><button class="iconbtn" data-act="nav" data-v="home" aria-label="Retour">${icon('back')}</button><div class="title">Corps</div><span></span></header>
@@ -42,7 +42,7 @@ export function render() {
     <p class="fine">Mesure-toi une fois par semaine (J1, J7, J14), le matin, au même endroit. Le tour de taille et de ventre baissent souvent avant que la balance bouge.</p></section>
   ${MEAS.map(([f, l], x) => { const ser = measureSeries(s, f).filter((z) => z.i >= 1); const fi = ser[0]?.v, la = ser[ser.length - 1]?.v;
     return `<section class="card"><div class="card-h"><h3>${l}</h3>${ser.length > 1 ? `<span class="small ${la < fi ? 'green' : 'muted'}">${la - fi > 0 ? '+' : ''}${r1(la - fi)} cm</span>` : ''}</div>
-    ${ser.length ? lineChart(ser.map((z) => ({ x: z.i, y: z.v, label: `${fmtDate(z.k, false)} : ${z.v} cm` })), { xMax: Math.max(14, ...ser.map((z) => z.i)), unit: ' cm', id: 'm' + x, height: 120, yPad: 1 }) : ''}
+    ${ser.length ? lineChart(ser.map((z) => ({ x: z.i, y: z.v, label: `${fmtDate(z.k, false)} : ${z.v} cm` })), { xMax: Math.max(challengeDays(s), ...ser.map((z) => z.i)), unit: ' cm', id: 'm' + x, height: 120, yPad: 1 }) : ''}
     <form class="row gap-s" data-submit="body-meas" data-f="${f}"><input name="v" type="number" inputmode="decimal" step="0.5" placeholder="${l} aujourd'hui (cm)" value="${d[f] ?? ''}" class="grow"><button class="btn primary">OK</button></form></section>`; }).join('')}
   <section class="card"><div class="card-h"><h3>Photos de progression</h3><span class="pill">privées</span></div>
     <p class="small muted">Stockées uniquement sur ce téléphone (jamais envoyées en ligne). Même lumière, même tenue, même angle : face, profil, dos.</p>

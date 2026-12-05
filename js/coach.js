@@ -1,7 +1,8 @@
 // Coach disciplinaire : moteur de règles local (fonctionne hors ligne) + IA optionnelle via clé API.
 // Règle d'or : pression sur les ACTES, jamais d'attaque sur le physique, la valeur ou la santé.
 import { dateKey, addDays, nowMinutes, hhmmToMin, r0, pick, norm } from './util.js';
-import { dayScore, stats, totals, challengeIndex, keyForIndex, workoutProgress, currentWeight, trendWeight, SUCCESS } from './score.js';
+import { dayScore, stats, totals, challengeIndex, keyForIndex, workoutProgress, currentWeight, trendWeight, SUCCESS, inChallenge, challengeDays } from './score.js';
+import { BRAND } from './brand.js';
 import { isTrainingType, programDay } from './training.js';
 import { waterTarget } from './nutrition.js';
 
@@ -12,7 +13,7 @@ export const LINES = {
     'Encore une excuse ? Tu avais un objectif et tu savais ce que tu devais faire. Arrête de négocier avec toi-même et bouge-toi.',
     'Tes résultats ne vont pas apparaître pendant que tu restes sur ton canapé. Lève-toi et va t\'entraîner.',
     'Ta séance ne va pas se faire toute seule. Le sac, les chaussures, la porte. Maintenant.',
-    'Tu as signé pour 14 jours, pas pour 14 jours « quand j\'ai envie ». Va à la salle.',
+    'Tu as signé pour {n} jours, pas pour {n} jours « quand j\'ai envie ». Va à la salle.',
   ],
   postponed: [
     'Tu repousses encore ? Tu veux des résultats, mais tu ne veux pas respecter ton programme. Il est temps de changer ça.',
@@ -38,9 +39,9 @@ export const LINES = {
     'Séance validée. Le reste de la journée doit être au même niveau.',
   ],
   morning: [
-    'Jour {i}/14. Personne ne viendra le faire à ta place.',
-    'Jour {i}/14. Tu connais le plan. Exécute.',
-    'Jour {i}/14. La motivation, c\'est pour commencer. La discipline, c\'est pour finir.',
+    'Jour {i}/{n}. Personne ne viendra le faire à ta place.',
+    'Jour {i}/{n}. Tu connais le plan. Exécute.',
+    'Jour {i}/{n}. La motivation, c\'est pour commencer. La discipline, c\'est pour finir.',
   ],
 };
 
@@ -53,9 +54,10 @@ export function analyze(s, now = new Date()) {
   const seed = seedOf(k);
   const insights = [];
   if (i < 1) return { main: { tone: 'info', text: `Le challenge commence le ${s.profile.startDate}. Prépare tes courses et ton sac.` }, insights };
-  if (i > 14) {
+  const n = challengeDays(s);
+  if (i > n) {
     const st = stats(s);
-    return { main: { tone: 'info', text: `Challenge terminé. Score moyen ${st.avgAll}/100, ${st.successes} journées réussies. Lis ton bilan, puis décide : on relance 14 jours ?` }, insights, finished: true };
+    return { main: { tone: 'info', text: `Challenge terminé. Score moyen ${st.avgAll}/100, ${st.successes} journées réussies. Lis ton bilan, puis décide : on relance ${n} jours ?` }, insights, finished: true };
   }
   const sc = dayScore(s, k);
   const st = stats(s, k);
@@ -80,7 +82,7 @@ export function analyze(s, now = new Date()) {
   if (isTrain && !d?.workout?.converted) {
     if (wp.ratio >= 1) insights.push({ tone: 'good', text: pick(LINES.sessionDone, seed) });
     else if (d?.workout?.postponed >= 1 && min >= trainMin - 60) main = { tone: 'push', text: pick(LINES.postponed, seed + d.workout.postponed) };
-    else if (min >= trainMin + 30 && wp.ratio < 1) main = { tone: 'push', text: pick(LINES.noSession, seed) };
+    else if (min >= trainMin + 30 && wp.ratio < 1) main = { tone: 'push', text: fill(pick(LINES.noSession, seed), { n }) };
     else if (wp.ratio < 1) insights.push({ tone: 'info', text: `Aujourd'hui : ${prog.title} (~${prog.duration} min). Prévu à ${s.profile.trainTime || '18:30'}.` });
   } else if (prog.type === 'repos' || prog.type === 'recup') {
     insights.push({ tone: 'info', text: `Jour de ${prog.type === 'repos' ? 'repos planifié' : 'récupération active'} : aucun point perdu. Mais les pas, l'eau et la nutrition restent obligatoires.` });
@@ -101,7 +103,7 @@ export function analyze(s, now = new Date()) {
   // Score et série
   if (sc.total >= SUCCESS && (!isTrain || wp.ratio >= 1 || d?.workout?.converted)) main = main || { tone: 'good', text: pick(st.streak >= 3 ? LINES.streak : LINES.dayDone, seed) };
   if (!main && st.streak >= 3) main = { tone: 'good', text: pick(LINES.streak, seed) };
-  if (!main) main = { tone: 'info', text: fill(pick(LINES.morning, seed), { i }) };
+  if (!main) main = { tone: 'info', text: fill(pick(LINES.morning, seed), { i, n }) };
   // Tendances sur plusieurs jours
   for (const pt of patterns(s, now)) insights.push(pt);
   // Bilan d'hier
@@ -187,8 +189,9 @@ export function excuseReply(type, s) {
   }
 }
 
-export function deviationReply() {
-  return 'Un écart ne ruine pas 14 jours. Ce qui les ruine, c\'est le « tant pis, la journée est foutue ». Note-le, assume, et prochain repas normal. Pas de jeûne punitif, pas de compensation.';
+export function deviationReply(n = 14) {
+  return `Un écart ne ruine pas ${n} jours.`
+    + ' Ce qui les ruine, c\'est le « tant pis, la journée est foutue ». Note-le, assume, et prochain repas normal. Pas de jeûne punitif, pas de compensation.';
 }
 
 // Texte dynamique des rappels selon les résultats du jour.
@@ -196,11 +199,11 @@ export function reminderText(s, r, now = new Date()) {
   const k = dateKey(now);
   const d = s.days[k];
   const i = challengeIndex(s, k);
-  const prog = i >= 1 && i <= 14 ? programDay(s.profile, i) : null;
+  const prog = inChallenge(s, i) ? programDay(s.profile, i) : null;
   const t = totals(d);
   const T = s.targets;
   switch (r.id) {
-    case 'pesee': return d?.weight != null ? `Pesée faite (${d.weight} kg). Maintenant, petit-déjeuner du plan.` : `Jour ${i}/14. ${r.text}`;
+    case 'pesee': return d?.weight != null ? `Pesée faite (${d.weight} kg). Maintenant, petit-déjeuner du plan.` : `Jour ${i}/${challengeDays(s)}. ${r.text}`;
     case 'nutri': return `${T.kcal} kcal · ${T.protein} g de protéines aujourd'hui. ${r.text}`;
     case 'eau': { const wt = waterTarget(T, prog && isTrainingType(prog.type)); const w = d?.water || 0; return w < wt * 0.45 ? `Seulement ${(w / 1000).toFixed(1)} L. Tu sais très bien que c'est insuffisant. Bois et prends ta collation.` : r.text; }
     case 'sport': return prog && isTrainingType(prog.type) ? `${prog.title} : ${r.text}` : 'Jour de récupération : marche et étirements. Pas de séance lourde aujourd\'hui.';
@@ -218,7 +221,7 @@ export function reminderShouldFire(s, r, now = new Date()) {
   if (!r.conditional) return true;
   const k = dateKey(now);
   const i = challengeIndex(s, k);
-  if (i < 1 || i > 14) return false;
+  if (!inChallenge(s, i)) return false;
   const prog = programDay(s.profile, i);
   const d = s.days[k];
   if (r.id === 'eau2' || r.id === 'eau3') return (d?.water || 0) < expectedWater(waterTarget(s.targets, isTrainingType(prog.type)), now) * 0.8; // seulement si en retard
@@ -234,7 +237,7 @@ export function contextSummary(s) {
   const st = stats(s, k);
   const p = s.profile; const T = s.targets;
   return [
-    `Jour ${sc.index}/14. Poids départ ${p.weight} kg, actuel ${currentWeight(s)} kg (moyenne 3 j ${trendWeight(s).toFixed(1)}), cible ${p.goalWeight} kg.`,
+    `Jour ${sc.index}/${challengeDays(s)}. Poids départ ${p.weight} kg, actuel ${currentWeight(s)} kg (moyenne 3 j ${trendWeight(s).toFixed(1)}), cible ${p.goalWeight} kg.`,
     `Objectifs : ${T.kcal} kcal, P ${T.protein} g, G ${T.carbs} g, L ${T.fat} g, eau ${T.water} ml.`,
     `Aujourd'hui : ${r0(sc.totals.kcal)} kcal, P ${r0(sc.totals.p)} g, eau ${s.days[k]?.water || 0} ml, pas ${s.days[k]?.steps || 0}, sommeil ${s.days[k]?.sleep ?? '?'} h.`,
     `Séance du jour : ${sc.prog?.title} (${sc.prog?.type}), avancement ${Math.round(workoutProgress(s.days[k], sc.prog).ratio * 100)} %.`,
@@ -265,14 +268,14 @@ export function localReply(s, text) {
     const prog = sc.prog;
     return `Aujourd'hui : ${prog.title} (~${prog.duration} min). On ne change pas le programme parce qu'il est dur. On l'adapte seulement si : douleur (exercice remplacé ou séance convertie), sommeil < 6 h (-1 série), ou matériel indisponible (variante haltères/machine). Sinon, tu fais ce qui est écrit.`;
   }
-  if (has(t, ['ecart', 'craque', 'pizza', 'burger', 'alcool', 'biere', 'fast'])) return deviationReply();
+  if (has(t, ['ecart', 'craque', 'pizza', 'burger', 'alcool', 'biere', 'fast'])) return deviationReply(challengeDays(s));
   if (has(t, ['eau', 'boire', 'hydrat'])) return `Objectif eau : ${(T.water / 1000).toFixed(1)} L (+0,5 L les jours d'entraînement). Une gourde de 750 ml remplie 4 fois, c'est tout. Ne te déshydrate jamais pour « perdre » sur la balance : c'est faux et dangereux.`;
-  if (has(t, ['3 kg', '3kg', 'objectif', 'perdre', 'secher', 'seche'])) return `Ton déficit est d'environ ${T.deficit} kcal/jour, soit environ ${s.targets.fatLoss14} kg de graisse en 14 jours. Sur la balance, la baisse peut être plus grande (eau, glycogène). Pour maximiser : score nutrition au max, ${(s.profile.stepsGoal || T.steps).toLocaleString('fr-FR')} pas par jour, protéines tous les jours, 7 h de sommeil. Pas de restriction supplémentaire.`;
+  if (has(t, ['3 kg', '3kg', 'objectif', 'perdre', 'secher', 'seche'])) return `Ton déficit est d'environ ${T.deficit} kcal/jour, soit environ ${s.targets.fatLoss ?? s.targets.fatLoss14} kg de graisse en ${challengeDays(s)} jours. Sur la balance, la baisse peut être plus grande (eau, glycogène). Pour maximiser : score nutrition au max, ${(s.profile.stepsGoal || T.steps).toLocaleString('fr-FR')} pas par jour, protéines tous les jours, 7 h de sommeil. Pas de restriction supplémentaire.`;
   if (has(t, ['merci', 'ok', 'compris', 'ca marche'])) return 'Ne me remercie pas. Exécute.';
   return `Je suis ton coach, pas ton ami. Pose-moi une question précise : « quoi manger ce soir », « bilan de ma journée », « je suis fatigué », « mon poids stagne », « dois-je modifier ma séance ». En attendant : ton score est à ${sc.total}/100.`;
 }
 
-export const SYSTEM_PROMPT = `Tu es le coach du challenge « 14 DAYS — NO EXCUSES ». Personnalité : strict, exigeant, direct, provocateur, en français, tutoiement, phrases courtes.
+export const SYSTEM_PROMPT = `Tu es le coach du challenge « ${BRAND.name} ». Personnalité : strict, exigeant, direct, provocateur, en français, tutoiement, phrases courtes.
 Règles absolues : tu peux taquiner et mettre la pression sur les ACTES (séances, repas, eau, pas, sommeil), mais tu n'humilies jamais sur le physique, la valeur personnelle ou la santé.
 Jamais de restriction extrême, de jeûne punitif, de déshydratation, de diurétiques ou de méthode dangereuse. Douleur, blessure, maladie : tu recommandes repos et avis médical. Détresse psychologique : tu arrêtes le coaching et orientes vers le 3114 (France) ou les urgences.
 Ne présente jamais une variation de poids rapide comme une perte de graisse certaine. Réponds en 120 mots maximum, avec des actions concrètes.`;

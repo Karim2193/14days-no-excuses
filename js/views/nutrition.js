@@ -1,11 +1,12 @@
 // Nutrition : journal alimentaire + calculateur, programme 14 jours, courses, batch cooking, recettes.
 import { dateKey, addDays, esc, r0, uid, norm, num, fmtNum, fmtDate } from '../util.js';
 import { FOODS, foodLabel, macrosFor } from '../foods.js';
-import { MEALS, LOG_MEALS, MEAL_LABEL, getFood, mealTotals, replaceInMeal, alternativesFor, buildMeal, cookedHint, shoppingList, batchPrep, setExtraFoods } from '../meals.js';
+import { MEALS, LOG_MEALS, MEAL_LABEL, getFood, mealTotals, replaceInMeal, alternativesFor, buildMeal, cookedHint, shoppingList, batchPrep, setExtraFoods, weekCount, weekRange } from '../meals.js';
 import { bar, ring } from '../charts.js';
 import { icon, sheet, closeSheet, toast, seg, confirmSheet } from '../ui.js';
 import * as store from '../store.js';
-import { totals, challengeIndex, keyForIndex } from '../score.js';
+import { totals, challengeIndex, keyForIndex, challengeDays } from '../score.js';
+import { BRAND } from '../brand.js';
 import { deviationReply } from '../coach.js';
 import { nowHHMM } from '../tracking.js';
 import { lookupBarcode, searchOFF, scanBarcode } from '../off.js';
@@ -31,7 +32,7 @@ export function render() {
   const s = store.get();
   const today = dateKey();
   if (!state.date) state.date = today;
-  const ci = Math.min(14, Math.max(1, challengeIndex(s, today)));
+  const ci = Math.min(challengeDays(s), Math.max(1, challengeIndex(s, today)));
   if (!state.planDay) state.planDay = ci;
   syncExtra();
   const tabs = seg('nut-tab', [['jour', 'Journal'], ['plan', 'Programme'], ['courses', 'Courses'], ['prep', 'Batch'], ['recettes', 'Recettes']], state.tab);
@@ -68,7 +69,7 @@ function renderLog(s) {
   }).join('');
   return `
   <div class="datebar"><button class="iconbtn" data-act="nut-date" data-v="-1" aria-label="Jour précédent">${icon('back')}</button>
-    <div><b>${isToday ? 'Aujourd\'hui' : fmtDate(k)}</b><small>Jour ${challengeIndex(s, k)}/14</small></div>
+    <div><b>${isToday ? 'Aujourd\'hui' : fmtDate(k)}</b><small>Jour ${challengeIndex(s, k)}/${challengeDays(s)}</small></div>
     <button class="iconbtn flip" data-act="nut-date" data-v="1" aria-label="Jour suivant" ${isToday ? 'disabled' : ''}>${icon('back')}</button></div>
   <section class="card sticky-sum">
     <div class="row gap center-y">${ring(Math.min(1, t.kcal / T.kcal), { size: 92, stroke: 9, label: fmtNum(t.kcal), sub: `/ ${fmtNum(T.kcal)}`, color: t.kcal > T.kcal * 1.1 ? 'var(--red)' : 'var(--green)' })}
@@ -208,7 +209,7 @@ function renderPlan(s) {
   const T = s.targets;
   if (!plan) return '<p class="muted">Plan introuvable : régénère-le dans Réglages.</p>';
   const tot = MEALS.reduce((a, m) => { const t = mealTotals(plan[m.key].items); return { kcal: a.kcal + t.kcal, p: a.p + t.p, c: a.c + t.c, f: a.f + t.f }; }, { kcal: 0, p: 0, c: 0, f: 0 });
-  const dayChips = Array.from({ length: 14 }, (_, x) => `<button class="${x + 1 === dn ? 'on' : ''}" data-act="plan-day" data-v="${x + 1}">J${x + 1}</button>`).join('');
+  const dayChips = Array.from({ length: challengeDays(s) }, (_, x) => `<button class="${x + 1 === dn ? 'on' : ''}" data-act="plan-day" data-v="${x + 1}">J${x + 1}</button>`).join('');
   return `<div class="hscroll days">${dayChips}</div>
   <section class="card"><div class="card-h"><h3>Jour ${dn} · ${fmtDate(keyForIndex(s, dn))}</h3></div>
     <div class="grid4 kpis"><div><span>kcal</span><b>${r0(tot.kcal)}</b><small>/${T.kcal}</small></div><div><span>Prot.</span><b>${r0(tot.p)}</b><small>/${T.protein} g</small></div><div><span>Gluc.</span><b>${r0(tot.c)}</b><small>/${T.carbs} g</small></div><div><span>Lip.</span><b>${r0(tot.f)}</b><small>/${T.fat} g</small></div></div>
@@ -224,13 +225,15 @@ function renderPlan(s) {
 }
 
 function renderShopping(s) {
-  const w = state.week; const from = w === 1 ? 1 : 8; const to = w === 1 ? 7 : 14;
+  const N = challengeDays(s); const nW = weekCount(N);
+  if (state.week > nW) state.week = 1;
+  const w = state.week; const [from, to] = weekRange(w, N);
   const sl = shoppingList(s.plan, from, to);
   const checked = s.shopping[w] || {};
   const CAT = { prot: 'Viandes, poissons, protéines', dairy: 'Produits laitiers', carb: 'Féculents', fruit: 'Fruits', veg: 'Légumes', fat: 'Matières grasses & oléagineux', other: 'Divers' };
   const groups = {};
   for (const r of sl.rows) (groups[r.f.cat] = groups[r.f.cat] || []).push(r);
-  return `${seg('shop-week', [['1', 'Semaine 1 (J1-J7)'], ['2', 'Semaine 2 (J8-J14)']], String(w))}
+  return `${seg('shop-week', Array.from({ length: nW }, (_, x) => { const [a, b] = weekRange(x + 1, N); return [String(x + 1), nW > 3 ? `S${x + 1}` : `Semaine ${x + 1} (J${a}-J${b})`]; }), String(w))}${nW > 3 ? `<p class="small muted center">Semaine ${w} · J${from} à J${to}</p>` : ''}
   <section class="card"><div class="row between"><div><b>${sl.rows.length} articles</b><div class="small muted">${Object.keys(checked).filter((k) => checked[k]).length} cochés</div></div><div class="price"><b>≈ ${sl.total.toFixed(0)} €</b><small>budget estimatif</small></div></div>
   <p class="fine">Prix moyens indicatifs en grande surface (€/kg), à titre d'estimation : ils varient selon les magasins et les marques.</p></section>
   ${Object.keys(CAT).filter((c) => groups[c]).map((c) => `<section class="card"><h3>${CAT[c]}</h3><ul class="shop">${groups[c].map((r) => `<li><label class="${checked[r.id] ? 'done' : ''}"><input type="checkbox" data-chg="shop-check" data-id="${r.id}" ${checked[r.id] ? 'checked' : ''}>
@@ -239,14 +242,14 @@ function renderShopping(s) {
 }
 
 function renderPrep(s) {
-  const ci = Math.min(14, Math.max(1, challengeIndex(s)));
+  const ci = Math.min(challengeDays(s), Math.max(1, challengeIndex(s)));
   if (!state.prepFrom) state.prepFrom = ci;
   const list = batchPrep(s.plan, state.prepFrom, state.prepN);
   const prot = list.filter((x) => x.f.cat === 'prot'); const carb = list.filter((x) => x.f.cat === 'carb'); const veg = list.filter((x) => x.f.cat === 'veg');
   const row = (x) => `<li><span>${esc(x.f.n)}</span><b>${r0(x.g)} g ${x.f.state === 'cru' ? 'cru' : ''}</b>${x.f.cook && x.f.state === 'cru' ? `<small class="green">→ ≈ ${r0(x.g * x.f.cook)} g cuit</small>` : ''}<small class="muted">${x.n} portion(s)</small></li>`;
   return `<section class="card"><h3>Préparer à l'avance (batch cooking)</h3>
     <p class="small muted">Cuisine en une fois les déjeuners et dîners de plusieurs jours. Conservation : 3 jours au réfrigérateur dans des boîtes hermétiques (4 jours max pour les viandes cuites, poisson plutôt à J+2).</p>
-    <div class="grid2"><label>À partir du jour<select data-chg="prep-from">${Array.from({ length: 14 }, (_, x) => `<option value="${x + 1}" ${x + 1 === state.prepFrom ? 'selected' : ''}>J${x + 1}</option>`).join('')}</select></label>
+    <div class="grid2"><label>À partir du jour<select data-chg="prep-from">${Array.from({ length: challengeDays(s) }, (_, x) => `<option value="${x + 1}" ${x + 1 === state.prepFrom ? 'selected' : ''}>J${x + 1}</option>`).join('')}</select></label>
     <label>Nombre de jours<select data-chg="prep-n">${[2, 3, 4].map((n) => `<option ${n === state.prepN ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div></section>
   <section class="card"><h3>Protéines</h3><ul class="prep">${prot.map(row).join('') || '<li class="muted">—</li>'}</ul></section>
   <section class="card"><h3>Féculents</h3><ul class="prep">${carb.map(row).join('') || '<li class="muted">—</li>'}</ul></section>
@@ -345,7 +348,7 @@ export const actions = {
     return false;
   },
   'save-recipe-from'(el) { const items = store.day(state.date).foods.filter((x) => x.meal === el.dataset.meal).map((x) => ({ ...x })); recipeEditor({ name: '', items, steps: '' }); return false; },
-  'eat-plan'(el) { const s = store.get(); const i = challengeIndex(s, state.date); const dn = Math.min(14, Math.max(1, i)); eatPlan(dn, el.dataset.meal, state.date); },
+  'eat-plan'(el) { const s = store.get(); const i = challengeIndex(s, state.date); const dn = Math.min(challengeDays(s), Math.max(1, i)); eatPlan(dn, el.dataset.meal, state.date); },
   'plan-day'(el) { state.planDay = Number(el.dataset.v); },
   'plan-eat'(el) { const s = store.get(); const k = keyForIndex(s, state.planDay); const today = dateKey(); eatPlan(state.planDay, el.dataset.meal, k > today ? today : k); },
   'plan-reroll'(el) {
@@ -365,8 +368,8 @@ export const actions = {
   'shop-week'(el) { state.week = Number(el.dataset.v); },
   'shop-check'(el) { store.update((s) => { (s.shopping[state.week] = s.shopping[state.week] || {})[el.dataset.id] = el.checked; }); },
   async 'shop-share'() {
-    const s = store.get(); const w = state.week; const sl = shoppingList(s.plan, w === 1 ? 1 : 8, w === 1 ? 7 : 14);
-    const txt = `Courses semaine ${w} — 14 DAYS\n` + sl.rows.map((r) => `- ${r.f.n} : ${r.g >= 1000 ? (r.g / 1000).toFixed(2) + ' kg' : r0(r.g) + ' g'}`).join('\n') + `\nBudget estimé : ${sl.total.toFixed(0)} €`;
+    const s = store.get(); const w = state.week; const [a, b] = weekRange(w, challengeDays(s)); const sl = shoppingList(s.plan, a, b);
+    const txt = `Courses semaine ${w} (J${a}-J${b}) — ${BRAND.short}\n` + sl.rows.map((r) => `- ${r.f.n} : ${r.g >= 1000 ? (r.g / 1000).toFixed(2) + ' kg' : r0(r.g) + ' g'}`).join('\n') + `\nBudget estimé : ${sl.total.toFixed(0)} €`;
     try { if (navigator.share) await navigator.share({ title: 'Liste de courses', text: txt }); else { await navigator.clipboard.writeText(txt); toast('Liste copiée', 'good'); } } catch {}
     return false;
   },
@@ -382,7 +385,7 @@ export const actions = {
     return false;
   },
   deviation() {
-    const p = sheet(`<h3>Écart alimentaire</h3><p class="coach-msg">${esc(deviationReply())}</p><form id="dv" class="form"><label>Qu'est-ce qui s'est passé ?<textarea name="t" rows="2" placeholder="ex : pizza au dîner avec des amis"></textarea></label>
+    const p = sheet(`<h3>Écart alimentaire</h3><p class="coach-msg">${esc(deviationReply(challengeDays(store.get())))}</p><form id="dv" class="form"><label>Qu'est-ce qui s'est passé ?<textarea name="t" rows="2" placeholder="ex : pizza au dîner avec des amis"></textarea></label>
       <p class="small muted">Pense à ajouter ce que tu as mangé dans le journal pour garder des totaux honnêtes.</p><button class="btn primary block">Noter l'écart</button></form>`);
     p.querySelector('#dv').addEventListener('submit', (e) => { e.preventDefault(); const t = String(new FormData(e.target).get('t') || '').trim(); store.update(() => { const d = store.day(state.date); d.deviation = (d.deviation ? d.deviation + ' · ' : '') + (t || 'écart'); }); closeSheet(); toast('Écart noté. On continue.'); });
     return false;

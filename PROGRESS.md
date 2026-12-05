@@ -5,6 +5,24 @@ _Dernière mise à jour : 2026-11-26 (UTC)_
 ## État actuel
 Application **fonctionnelle et testée** (v1.1.0, module SUIVI QUOTIDIEN ajouté). Reste : **mise en ligne HTTPS** (GitHub Pages), en attente du dépôt GitHub.
 
+## Évolution « 60 DAYS — REBUILD YOURSELF » (branche `feature/60-days`, version de référence : tag `v1.1.0`)
+Décisions (05/12/2026) : départ 05/12/2026 → 02/02/2027 (60 jours), historique des 14 premiers jours archivé et consultable, prières suivies hors score /100 (tableau + stats dédiés), horaires calculés pour Dijon (méthode configurable, modification manuelle, hors ligne), sport : 3 courses + 2 marches rapides le matin, 4 musculations le soir, 1 jour de repos complet, nom du dépôt inchangé.
+
+- [x] **Étape 0 — Fondations** (aucun changement visible, v1.1.1)
+  - durée du challenge centralisée : `challengeDays(s)` (`js/cycle.js`), plus aucun « 14 » en dur dans les écrans, calculs, rappels, calendrier, graphiques, courses (semaines dynamiques), bilan, coach
+  - cycles : `startNewCycle` / `archiveCurrentCycle` / `archiveView` — les journées ne sont jamais déplacées ni supprimées
+  - schéma de données v2 (`challengeDays`, `cycles`) avec migration sans perte
+  - copies de sécurité internes (IndexedDB `backup:*`) automatiques avant migration, import, réinitialisation ; les copies « avant-migration » ne sont jamais purgées
+  - nom de l'app centralisé dans `js/brand.js`
+  - tests : 50/50 unitaires, 86/86 e2e (test des allergies adapté à Playwright 1.65 : clic sur la pastille)
+- [ ] Étape 1 — Passage à 60 jours + nouvelle identité + archive consultable
+- [ ] Étape 2 — Prières (Dijon, méthode configurable, manuel, hors ligne)
+- [ ] Étape 3 — Sport : cardio matin (course/marche rapide) + musculation soir, périodisation anti-surentraînement
+- [ ] Étape 4 — Nutrition 60 jours + courses hebdomadaires S1–S9, objectifs recalculés toutes les 2 semaines
+- [ ] Étape 5 — Journal quotidien enrichi
+- [ ] Étape 6 — Objectifs des 60 jours + jalons J15/J30/J45/J60
+- [ ] Étape 7 — Score, bilan final, tests complets, mise en ligne
+
 ## Fonctionnalités terminées
 - [x] Architecture PWA (manifest, service worker hors ligne, icônes iOS, plein écran)
 - [x] Questionnaire initial + modification du profil (âge, sexe, taille, poids, cible, niveau, activité, séances, préférences, allergies, dégoûts, heure d'entraînement, heure de coucher)

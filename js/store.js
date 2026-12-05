@@ -1,11 +1,15 @@
 // Persistance : IndexedDB (principal) + copie miroir dans localStorage (secours).
 // Sauvegarde automatique (debounce) + sauvegarde forcée à la mise en arrière-plan.
 import { dateKey } from './util.js';
+import { BRAND } from './brand.js';
+import { DEFAULT_DAYS } from './cycle.js';
 
 const DB_NAME = 'ndne';
 const DB_VERSION = 1;
 const LS_KEY = 'ndne_state_v1';
-export const SCHEMA = 1;
+export const SCHEMA = 2; // v2 : cycles (durée du challenge + archives)
+const BACKUP_PREFIX = 'backup:';
+const BACKUP_KEEP = 15;
 
 let db = null;
 let state = null;
@@ -30,6 +34,7 @@ export const DEFAULT_REMINDERS = [
 export function freshState() {
   return {
     schema: SCHEMA, createdAt: Date.now(), profile: null, targets: null, plan: {}, days: {},
+    challengeDays: DEFAULT_DAYS, cycleLabel: null, cycles: [],
     customFoods: [], recipes: [], recent: [], offCache: {}, shopping: {}, chat: [],
     settings: { reminders: DEFAULT_REMINDERS.map((r) => ({ ...r })), notif: false, apiKey: '', apiModel: 'claude-haiku-5-5', lastFired: {}, theme: 'dark' },
   };
@@ -65,6 +70,9 @@ const tx = (store, mode, fn) => new Promise((resolve, reject) => {
 // Migrations : ajoute les champs manquants sans jamais supprimer de données.
 export function migrate(s) {
   const base = freshState();
+  // v2 : toute donnée antérieure appartient à un cycle de 14 jours.
+  if (s.challengeDays == null) s.challengeDays = 14;
+  if (!Array.isArray(s.cycles)) s.cycles = [];
   for (const k of Object.keys(base)) if (s[k] === undefined) s[k] = base[k];
   for (const k of Object.keys(base.settings)) if (s.settings[k] === undefined) s.settings[k] = base.settings[k];
   const ids = new Set(s.settings.reminders.map((r) => r.id));
@@ -101,6 +109,8 @@ export async function load() {
   // On garde la version la plus récente des deux copies.
   let s = fromIdb || fromLs;
   if (fromIdb && fromLs && (fromLs.savedAt || 0) > (fromIdb.savedAt || 0)) s = fromLs;
+  // Copie de sécurité intégrale AVANT toute migration de schéma (jamais écrasée).
+  if (s && (s.schema || 0) < SCHEMA) await backupState(`avant-migration-v${s.schema || 0}-vers-v${SCHEMA}`, s);
   state = migrate(s || freshState());
   try { if (navigator.storage?.persist) await navigator.storage.persist(); } catch {}
   return state;
@@ -146,18 +156,44 @@ export async function listPhotos() {
 export async function deletePhoto(id) { if (db) await tx('photos', 'readwrite', (s) => s.delete(id)); }
 
 // ——— Export / import ———
-export function exportJSON() { return JSON.stringify({ app: '14DAYS-NO-EXCUSES', exportedAt: new Date().toISOString(), state }, null, 2); }
+export function exportJSON() { return JSON.stringify({ app: BRAND.exportId, exportedAt: new Date().toISOString(), state }, null, 2); }
 export async function importJSON(text) {
   const data = JSON.parse(text);
   const s = data.state || data;
   if (!s || typeof s !== 'object' || !('days' in s)) throw new Error('Fichier de sauvegarde invalide');
+  if (state?.profile) await backupState('avant-import', state);
   state = migrate(s);
   await saveNow();
   listeners.forEach((l) => l());
 }
 export async function resetAll() {
+  if (state?.profile) await backupState('avant-reinitialisation', state);
   state = freshState();
   await saveNow();
   if (db) { try { await tx('photos', 'readwrite', (s) => s.clear()); } catch {} }
   listeners.forEach((l) => l());
 }
+
+// ——— Copies de sécurité internes (IndexedDB, clé « backup:<date>:<raison> ») ———
+// Créées automatiquement avant une migration, un import, une réinitialisation ou un nouveau cycle.
+export async function backupState(reason = 'manuelle', snap = state) {
+  if (!db || !snap) return null;
+  const key = `${BACKUP_PREFIX}${new Date().toISOString()}:${reason}`;
+  try {
+    await tx('kv', 'readwrite', (st) => st.put({ reason, at: Date.now(), schema: snap.schema || 0, state: JSON.parse(JSON.stringify(snap)) }, key));
+    const keys = (await listBackups()).map((b) => b.key);
+    // On garde les plus récentes ; les copies « avant-migration » ne sont jamais supprimées.
+    const removable = keys.filter((k) => !k.includes('avant-migration'));
+    for (const k of removable.slice(0, Math.max(0, removable.length - BACKUP_KEEP))) await tx('kv', 'readwrite', (st) => st.delete(k));
+    return key;
+  } catch (e) { console.warn('backup', e); return null; }
+}
+export async function listBackups() {
+  if (!db) return [];
+  const keys = (await tx('kv', 'readonly', (st) => st.getAllKeys())) || [];
+  return keys.filter((k) => typeof k === 'string' && k.startsWith(BACKUP_PREFIX)).sort().map((key) => {
+    const [, iso, reason] = key.match(/^backup:(.+Z):(.*)$/) || [];
+    return { key, at: iso ? new Date(iso) : null, reason: reason || '' };
+  });
+}
+export async function readBackup(key) { return db ? tx('kv', 'readonly', (st) => st.get(key)) : null; }

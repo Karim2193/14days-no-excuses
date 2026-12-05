@@ -3,10 +3,11 @@ import * as store from './store.js';
 import * as notify from './notify.js';
 import { dateKey, esc } from './util.js';
 import { icon, toast, sheet, closeSheet, sheetOpen } from './ui.js';
-import { bindTips } from './charts.js';
+import { bindTips, setChartDays } from './charts.js';
 import { computeTargets } from './nutrition.js';
 import { generatePlan } from './meals.js';
-import { challengeIndex } from './score.js';
+import { challengeIndex, challengeDays } from './score.js';
+import { BRAND } from './brand.js';
 import * as home from './views/home.js';
 import * as nutrition from './views/nutrition.js';
 import * as sport from './views/sport.js';
@@ -44,6 +45,7 @@ function render() {
   const nav = document.getElementById('nav');
   if (!s.profile) { nav.hidden = true; renderOnboarding(); return; }
   nav.hidden = false;
+  setChartDays(challengeDays(s));
   nav.innerHTML = NAV.map(([id, l, ic]) => `<button class="${(NAV_OF[current] || current) === id ? 'on' : ''}" data-act="nav" data-v="${id}" aria-label="${l}">${icon(ic)}<span>${l}</span></button>`).join('');
   const y = window.scrollY;
   const v = VIEWS[current];
@@ -62,27 +64,27 @@ function render() {
 function renderOnboarding() {
   const m = main();
   if (!onboardStep.p) {
-    m.innerHTML = `<div class="onboard"><div class="ob-hero"><div class="brand big">14 DAYS <i>—</i> NO EXCUSES</div>
-      <p>14 jours. Un plan. Zéro excuse. Réponds honnêtement : tes calories, tes macros, tes repas et ton programme sont calculés à partir de ça.</p></div>
+    m.innerHTML = `<div class="onboard"><div class="ob-hero"><div class="brand big">${BRAND.html}</div>
+      <p>${challengeDays(store.get())} jours. Un plan. Zéro excuse. Réponds honnêtement : tes calories, tes macros, tes repas et ton programme sont calculés à partir de ça.</p></div>
       <section class="card">${profileForm({}, {})}</section>
       <p class="fine center">Données stockées uniquement sur ton téléphone. Ce programme ne remplace pas un avis médical : en cas de pathologie, demande l'avis de ton médecin.</p></div>`;
     const form = m.querySelector('#profile-form');
     form.addEventListener('submit', (e) => {
       e.preventDefault();
-      const { p, errs } = readProfileForm(form);
+      const { p, errs } = readProfileForm(form, challengeDays(store.get()));
       const er = m.querySelector('#pf-err');
       if (errs.length) { er.textContent = 'À corriger : ' + errs.join(', '); er.hidden = false; return; }
       onboardStep.p = p; renderOnboarding(); window.scrollTo(0, 0);
     });
   } else {
     m.innerHTML = `<div class="onboard"><div class="ob-hero"><div class="eyebrow">Ton plan</div><h1>Les chiffres</h1></div>
-      <section class="card">${resultsHTML(onboardStep.p)}</section>
+      <section class="card">${resultsHTML(onboardStep.p, challengeDays(store.get()))}</section>
       <div class="row gap"><button class="btn ghost" id="ob-back">Modifier</button><button class="btn primary grow" id="ob-go">Je m'engage. On commence.</button></div></div>`;
     m.querySelector('#ob-back').onclick = () => { const p = onboardStep.p; onboardStep.p = null; renderOnboarding(); const f = m.querySelector('#profile-form'); for (const [k, v] of Object.entries(p)) { const el = f.elements[k]; if (!el) continue; if (k === 'allergies') f.querySelectorAll('[name=allergies]').forEach((c) => { c.checked = v.includes(c.value); }); else if (v != null) el.value = v; } };
     m.querySelector('#ob-go').onclick = () => {
       const p = onboardStep.p;
       store.update((s) => {
-        s.profile = p; s.targets = computeTargets(p); s.plan = generatePlan(s.targets, p);
+        s.profile = p; s.targets = computeTargets(p, challengeDays(s)); s.plan = generatePlan(s.targets, p, challengeDays(s));
         const d = store.day(p.startDate <= dateKey() ? dateKey() : p.startDate);
         if (p.startDate === dateKey()) { d.weight = p.weight; if (p.waist) d.waist = p.waist; }
         if (p.trainTime) { const r = s.settings.reminders.find((x) => x.id === 'sport'); if (r) r.time = p.trainTime; }
@@ -146,8 +148,8 @@ async function boot() {
   // Recalcul après correction de profil (objectifs + programme des jours restants), sans toucher à l'historique.
   if (store.get().needsRecalc && store.get().profile) {
     store.update((st) => {
-      st.targets = computeTargets(st.profile);
-      st.plan = generatePlan(st.targets, st.profile); // les 14 jours, aucune portion calculée sur l'ancien profil n'est conservée
+      st.targets = computeTargets(st.profile, challengeDays(st));
+      st.plan = generatePlan(st.targets, st.profile, challengeDays(st)); // tous les jours du cycle, aucune portion calculée sur l'ancien profil n'est conservée
       delete st.needsRecalc;
     }, { silent: true });
     await store.saveNow();

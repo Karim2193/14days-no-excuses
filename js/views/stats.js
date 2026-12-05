@@ -3,7 +3,7 @@ import { dateKey, esc, r0, r1, fmtDate, fmtKg } from '../util.js';
 import { lineChart, barChart, multiLine } from '../charts.js';
 import { icon, sheet } from '../ui.js';
 import * as store from '../store.js';
-import { dayScore, challengeIndex, keyForIndex, totals, workoutProgress, workoutMinutes, SUCCESS, CHALLENGE_DAYS } from '../score.js';
+import { dayScore, challengeIndex, keyForIndex, totals, workoutProgress, workoutMinutes, SUCCESS, challengeDays } from '../score.js';
 import { isTrainingType } from '../training.js';
 import { waterTarget } from '../nutrition.js';
 import { eveningReport, dayStatus } from '../tracking.js';
@@ -13,7 +13,7 @@ export const state = { a: null, b: null };
 
 // Une ligne par jour du challenge écoulé, avec toutes les valeurs utiles aux graphiques.
 export function dailyRows(s) {
-  const today = dateKey(); const n = Math.min(CHALLENGE_DAYS, Math.max(0, challengeIndex(s, today)));
+  const today = dateKey(); const n = Math.min(challengeDays(s), Math.max(0, challengeIndex(s, today)));
   const rows = [];
   for (let i = 1; i <= n; i++) {
     const k = keyForIndex(s, i); const d = s.days[k]; const sc = dayScore(s, k); const t = totals(d);

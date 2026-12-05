@@ -7,6 +7,9 @@ import { freshState, emptyDay } from '../js/store.js';
 import { localReply, excuseReply, patterns, reminderShouldFire, expectedWater } from '../js/coach.js';
 import { addWater, removeWater, sleepFromTimes, distanceKm, checklist, dayStatus, eveningReport, reportToText } from '../js/tracking.js';
 import { migrate } from '../js/store.js';
+import { challengeDays, archiveCurrentCycle, startNewCycle, archiveView } from '../js/cycle.js';
+import { stats, challengeIndex } from '../js/score.js';
+import { weekCount, weekRange } from '../js/meals.js';
 
 let pass = 0, fail = 0;
 const t = (name, cond, info = '') => { if (cond) pass++; else fail++; console.log(`${cond ? 'PASS' : 'FAIL'} · ${name}${info ? ' · ' + info : ''}`); };
@@ -74,5 +77,37 @@ const mig = migrate(JSON.parse(JSON.stringify(old)));
 t('Migration v1.1 : échelles /5 → /10, eau → historique, rien de perdu', mig.days['2026-11-25'].energy === 8 && mig.days['2026-11-25'].motivation === 6 && mig.days['2026-11-25'].water === 1500 && mig.days['2026-11-25'].waterLog[0].ml === 1500);
 const mig2 = migrate(JSON.parse(JSON.stringify(mig)));
 t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].energy === 8);
+// ——— Étape 0 (60 DAYS) : cycles, durée variable, migration v2 ———
+{
+  const v1 = JSON.parse(JSON.stringify(old)); delete v1.challengeDays; delete v1.cycles; v1.schema = 1;
+  const m = migrate(v1);
+  t('Migration v2 : ancienne donnée = cycle de 14 jours, archives vides', m.challengeDays === 14 && Array.isArray(m.cycles) && m.cycles.length === 0 && m.schema === 2);
+  t('Migration v2 : aucune journée perdue', Object.keys(m.days).length === Object.keys(old.days).length);
+  t('Nouveau profil : durée par défaut 14 jours', challengeDays(freshState()) === 14);
+  // Cycle de 14 jours démarré le 25/11, nouveau cycle de 60 jours le 05/12.
+  const c = migrate(JSON.parse(JSON.stringify(s)));
+  for (const k of ['2026-11-25', '2026-11-30', '2026-12-04', '2026-12-05']) c.days[k] = { ...emptyDay(), weight: 76 };
+  const nDaysBefore = Object.keys(c.days).length;
+  const arch = startNewCycle(c, { startDate: '2026-12-05', days: 60, label: '60 jours', archiveLabel: '14 DAYS — NO EXCUSES' });
+  t('Nouveau cycle : l\'ancien est archivé jusqu\'à la veille (25/11 → 04/12, 10 jours)', arch && arch.startDate === '2026-11-25' && arch.endDate === '2026-12-04' && arch.lastIndex === 10 && arch.plannedDays === 14);
+  t('Nouveau cycle : archive avec profil, objectifs et plan', arch.profile.startDate === '2026-11-25' && arch.targets.kcal === T.kcal && Object.keys(arch.plan).length === 14);
+  t('Nouveau cycle : aucune journée supprimée', Object.keys(c.days).length === nDaysBefore && arch.dayKeys.includes('2026-12-04') && !arch.dayKeys.includes('2026-12-05'));
+  t('Nouveau cycle : 60 jours, J1 = 05/12, J60 = 02/02/2027', challengeDays(c) === 60 && challengeIndex(c, '2026-12-05') === 1 && challengeIndex(c, '2027-02-02') === 60);
+  const av = archiveView(c, arch);
+  t('Archive consultable : J1 = 25/11, stats sur 10 jours', challengeIndex(av, '2026-11-25') === 1 && stats(av, '2027-01-01').rows.length === 10);
+  t('Cycle en cours : stats limitées au nouveau cycle', stats(c, '2026-12-06').rows.length === 2 && stats(c, '2026-12-06').rows[0].k === '2026-12-05');
+  const st60 = stats(c, '2027-03-01');
+  t('Stats 60 jours : 60 lignes, séances prévues sur 60 jours', st60.rows.length === 60 && st60.sessionsPlanned > 30, st60.sessionsPlanned + ' séances');
+  const plan60 = generatePlan(T, P, 60);
+  let w60 = 0; for (let d = 1; d <= 60; d++) { const k = MEALS.reduce((a, mm) => a + mealTotals(plan60[d][mm.key].items).kcal, 0); w60 = Math.max(w60, Math.abs(k - T.kcal) / T.kcal); }
+  t('Plan 60 jours : 60 jours, chacun à ±10 % des calories', Object.keys(plan60).length === 60 && w60 <= 0.1, `écart max ${(w60 * 100).toFixed(1)} %`);
+  t('Semaines : 60 jours = 9 semaines, la 9e = J57-J60', weekCount(60) === 9 && weekRange(9, 60).join('-') === '57-60' && weekRange(2, 14).join('-') === '8-14');
+  t('Courses semaine 9 (4 jours) non vide', shoppingList(plan60, 57, 60).rows.length > 10);
+  const T60 = computeTargets(P, 60);
+  t('Objectifs : perte de graisse estimée sur 60 jours ≈ 60/14 × 14 jours', T60.days === 60 && Math.abs(T60.fatLoss - T60.fatLoss14 * 60 / 14) < 0.15 && T60.kcal === T.kcal, `${T60.fatLoss} kg`);
+  t('Analyse d\'objectif sur 60 jours', goalAnalysis(P, T60).days === 60);
+  const c14 = { ...c, challengeDays: 14 };
+  t('Bilan du soir : « BILAN DU JOUR 4/60 » dans un cycle de 60 jours', reportToText(eveningReport({ ...c, days: { ...c.days, '2026-12-08': s.days[key] } }, '2026-12-08')).startsWith('BILAN DU JOUR 4/60') && challengeDays(c14) === 14);
+}
 console.log(`\n${pass}/${pass + fail} tests unitaires réussis`);
 process.exit(fail ? 1 : 0);

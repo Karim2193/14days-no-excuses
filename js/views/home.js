@@ -3,7 +3,8 @@ import { dateKey, fmtKg, fmtDate, addDays, r0, esc, fmtNum, num } from '../util.
 import { ring, lineChart, bar } from '../charts.js';
 import { icon, sheet, closeSheet, toast } from '../ui.js';
 import * as store from '../store.js';
-import { dayScore, stats, weightSeries, currentWeight, trendWeight, challengeIndex, activityMinutes, sportKcal, workoutProgress, SUCCESS, CHALLENGE_DAYS } from '../score.js';
+import { dayScore, stats, weightSeries, currentWeight, trendWeight, challengeIndex, activityMinutes, sportKcal, workoutProgress, SUCCESS, challengeDays } from '../score.js';
+import { BRAND } from '../brand.js';
 import { analyze } from '../coach.js';
 import { isTrainingType, TYPE_LABEL } from '../training.js';
 import { waterTarget } from '../nutrition.js';
@@ -26,16 +27,17 @@ export function render(ctx) {
   const wp = workoutProgress(d, prog);
   const wt = waterTarget(T, isTrain);
   const coach = analyze(s);
-  const daysLeft = Math.max(0, CHALLENGE_DAYS - i);
-  const endKey = addDays(p.startDate, CHALLENGE_DAYS - 1);
+  const N = challengeDays(s);
+  const daysLeft = Math.max(0, N - i);
+  const endKey = addDays(p.startDate, N - 1);
   const verdict = sc.total >= SUCCESS ? ['good', 'Journée réussie'] : sc.total >= 50 ? ['mid', 'En cours, pas encore gagnée'] : ['bad', 'Journée en danger'];
   const losses = sc.parts.filter((x) => x.pts < x.max).sort((a, b) => (b.max - b.pts) - (a.max - a.pts));
-  const ws = weightSeries(s).filter((x) => x.i >= 1 && x.i <= 14);
+  const ws = weightSeries(s).filter((x) => x.i >= 1 && x.i <= N);
   const pts = [{ x: 1, y: p.weight, label: `Départ : ${p.weight} kg` }, ...ws.filter((x) => !(x.i === 1)).map((x) => ({ x: x.i, y: x.w, label: `J${x.i} (${fmtDate(x.k, false)}) : ${x.w} kg` }))];
   if (ws.find((x) => x.i === 1)) pts[0] = { x: 1, y: ws.find((x) => x.i === 1).w, label: `J1 : ${ws.find((x) => x.i === 1).w} kg` };
   const t = sc.totals;
   const remaining = T.kcal - t.kcal;
-  const dots = Array.from({ length: 14 }, (_, x) => {
+  const dots = Array.from({ length: N }, (_, x) => {
     const row = st.rows.find((r) => r.i === x + 1);
     const cls = !row ? 'future' : row.isToday ? (row.total >= SUCCESS ? 'ok today' : 'today') : row.total >= SUCCESS ? 'ok' : row.total >= 50 ? 'mid' : 'ko';
     return `<button class="rdot ${cls}" data-act="goto-journal" data-k="${addDays(p.startDate, x)}" aria-label="Jour ${x + 1}${row ? ' : ' + row.total + '/100' : ''}"><span>${x + 1}</span></button>`;
@@ -43,15 +45,15 @@ export function render(ctx) {
 
   const header = i < 1
     ? `<div class="hero"><div class="eyebrow">Départ le ${fmtDate(p.startDate)}</div><h1>J−${1 - i}</h1><p class="muted">Le challenge n'a pas commencé. Fais tes courses (onglet Nutrition → Courses).</p></div>`
-    : i > CHALLENGE_DAYS
-      ? `<div class="hero"><div class="eyebrow">Challenge terminé</div><h1>14/14</h1><button class="btn primary" data-act="nav" data-v="report">Voir mon bilan final</button></div>`
+    : i > N
+      ? `<div class="hero"><div class="eyebrow">Challenge terminé</div><h1>${N}/${N}</h1><button class="btn primary" data-act="nav" data-v="report">Voir mon bilan final</button></div>`
       : `<div class="hero"><div class="eyebrow">${fmtDate(k)} · ${daysLeft === 0 ? 'dernier jour' : daysLeft + ' jour' + (daysLeft > 1 ? 's' : '') + ' restant' + (daysLeft > 1 ? 's' : '')}</div>
-         <h1>JOUR ${i}<span>/14</span></h1>
-         <div class="hero-bar"><div style="width:${(i / 14) * 100}%"></div></div>
+         <h1>JOUR ${i}<span>/${N}</span></h1>
+         <div class="hero-bar"><div style="width:${(i / N) * 100}%"></div></div>
          <div class="muted small">Fin le ${fmtDate(endKey)}</div></div>`;
 
   return `
-  <header class="topbar"><div class="brand">14 DAYS <i>—</i> NO EXCUSES</div>
+  <header class="topbar"><div class="brand">${BRAND.html}</div>
     <div class="row"><button class="iconbtn" data-act="nav" data-v="report" aria-label="Bilan">${icon('report')}</button><button class="iconbtn" data-act="nav" data-v="settings" aria-label="Réglages">${icon('settings')}</button></div></header>
   ${header}
 
@@ -77,7 +79,7 @@ export function render(ctx) {
     <div class="row gap"><button class="btn primary grow" data-act="nav" data-v="coach" data-chat="1">Parler à mon coach</button>${isTrain && wp.ratio < 1 ? `<button class="btn ghost" data-act="nav" data-v="sport">Ma séance</button>` : ''}</div>
   </section>
 
-  ${i >= 1 && i <= CHALLENGE_DAYS ? (() => { const cl = checklist(s, k); const n = cl.filter((c) => c.done).length; return `<section class="card" data-act="nav" data-v="suivi">
+  ${i >= 1 && i <= N ? (() => { const cl = checklist(s, k); const n = cl.filter((c) => c.done).length; return `<section class="card" data-act="nav" data-v="suivi">
     <div class="card-h"><h2>Contrôle du jour</h2><span class="pill ${n === 8 ? 'ok' : ''}">${n}/8</span></div>
     <div class="cl-mini">${cl.map((c) => `<span class="${c.done ? 'done' : ''}" title="${esc(c.label)}">${c.done ? icon('check') : ''}<small>${esc(c.label.split(' ')[0])}</small></span>`).join('')}</div>
     <div class="tap-hint">Ouvrir le suivi quotidien</div></section>`; })() : ''}
@@ -92,7 +94,7 @@ export function render(ctx) {
     </div>
     <div class="goalbar"><div style="width:${goalPct * 100}%"></div></div>
     <div class="small muted">${Math.round(goalPct * 100)} % de l'objectif · moyenne 3 jours : ${fmtKg(trend)}</div>
-    ${lineChart(pts, { target: p.goalWeight, unit: ' kg', id: 'w' })}
+    ${lineChart(pts, { xMax: N, target: p.goalWeight, unit: ' kg', id: 'w' })}
     ${d.weight == null && i >= 1 ? `<button class="btn ghost block" data-act="quick" data-f="weight">Noter ma pesée du jour</button>` : ''}
     <p class="fine">Une variation de poids sur quelques jours inclut l'eau, le glycogène et le contenu digestif : ce n'est pas une mesure de perte de graisse.</p>
   </section>

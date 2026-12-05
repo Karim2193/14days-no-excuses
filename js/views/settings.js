@@ -6,9 +6,10 @@ import * as notify from '../notify.js';
 import { profileForm, readProfileForm, resultsHTML } from './onboarding.js';
 import { computeTargets } from '../nutrition.js';
 import { generatePlan } from '../meals.js';
-import { challengeIndex } from '../score.js';
+import { challengeIndex, challengeDays } from '../score.js';
+import { BRAND } from '../brand.js';
 
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.1.1';
 
 export function render() {
   const s = store.get(); const T = s.targets;
@@ -55,12 +56,12 @@ export const actions = {
     const p = sheet(`<h3>Profil</h3>${profileForm(s.profile, { submitLabel: 'Recalculer et enregistrer', editing: true })}`);
     const form = p.querySelector('#profile-form');
     form.addEventListener('submit', async (e) => {
-      e.preventDefault(); const { p: np, errs } = readProfileForm(form);
+      e.preventDefault(); const { p: np, errs } = readProfileForm(form, challengeDays(store.get()));
       if (errs.length) { const er = p.querySelector('#pf-err'); er.textContent = 'À corriger : ' + errs.join(', '); er.hidden = false; return; }
       const regen = await confirmSheet('Mettre à jour le programme ?', 'Les objectifs sont recalculés. Le programme alimentaire des jours à venir sera régénéré selon ton nouveau profil (les repas déjà notés ne changent pas).', 'Mettre à jour');
       store.update((st) => {
-        st.profile = { ...st.profile, ...np }; st.targets = computeTargets(st.profile);
-        if (regen) { const from = Math.max(1, challengeIndex(st)); const fresh = generatePlan(st.targets, st.profile); for (let d = from; d <= 14; d++) st.plan[d] = fresh[d]; }
+        st.profile = { ...st.profile, ...np }; const n = challengeDays(st); st.targets = computeTargets(st.profile, n);
+        if (regen) { const from = Math.max(1, challengeIndex(st)); const fresh = generatePlan(st.targets, st.profile, n); for (let d = from; d <= n; d++) st.plan[d] = fresh[d]; }
       });
       toast('Profil mis à jour', 'good');
     });
@@ -72,7 +73,7 @@ export const actions = {
     store.update(() => {});
   },
   async 'notif-test'() {
-    const ok = await notify.show('14 DAYS — Test', 'Si tu lis ceci, les notifications fonctionnent. Maintenant, au travail.', 'test');
+    const ok = await notify.show(`${BRAND.short} — Test`, 'Si tu lis ceci, les notifications fonctionnent. Maintenant, au travail.', 'test');
     toast(ok ? 'Notification envoyée' : 'Notification impossible : autorise-les d\'abord (app installée sur l\'écran d\'accueil)', ok ? 'good' : 'bad');
     return false;
   },
@@ -83,7 +84,7 @@ export const actions = {
     const s = store.get(); const txt = notify.buildICS(s);
     const file = new File([txt], '14days-rappels.ics', { type: 'text/calendar' });
     try {
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Rappels 14 DAYS' }); return false; }
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: `Rappels ${BRAND.short}` }); return false; }
     } catch (e) { if (e.name === 'AbortError') return false; }
     const url = URL.createObjectURL(file); const a = document.createElement('a'); a.href = url; a.download = '14days-rappels.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
     toast('Fichier calendrier généré', 'good'); return false;
@@ -93,7 +94,7 @@ export const actions = {
   async export() {
     const txt = store.exportJSON(); const name = `14days-sauvegarde-${dateKey()}.json`;
     const file = new File([txt], name, { type: 'application/json' });
-    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Sauvegarde 14 DAYS' }); return false; } } catch (e) { if (e.name === 'AbortError') return false; }
+    try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: `Sauvegarde ${BRAND.short}` }); return false; } } catch (e) { if (e.name === 'AbortError') return false; }
     const url = URL.createObjectURL(file); const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
     toast('Sauvegarde exportée', 'good'); return false;
   },
@@ -104,8 +105,8 @@ export const actions = {
     return false;
   },
   async replan() {
-    if (!(await confirmSheet('Régénérer le programme ?', 'Les 14 jours de repas seront recréés (repas déjà notés conservés).', 'Régénérer'))) return false;
-    store.update((s) => { s.plan = generatePlan(s.targets, s.profile); }); toast('Programme régénéré', 'good'); return false;
+    if (!(await confirmSheet('Régénérer le programme ?', `Les ${challengeDays(store.get())} jours de repas seront recréés (repas déjà notés conservés).`, 'Régénérer'))) return false;
+    store.update((s) => { s.plan = generatePlan(s.targets, s.profile, challengeDays(s)); }); toast('Programme régénéré', 'good'); return false;
   },
   async reset() {
     if (!(await confirmSheet('Tout effacer ?', 'Profil, journal, photos, historique : tout sera supprimé de ce téléphone. Exporte d\'abord si tu veux garder une copie.', 'Tout effacer', true))) return false;
