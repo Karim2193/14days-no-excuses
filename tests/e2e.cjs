@@ -448,6 +448,32 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   await page.waitForTimeout(600); s = await S(page);
   ok('Saisie protégée pendant un re-rendu (texte, focus et enregistrement)', kept[0] === 'gratitude' && kept[1] === 'Ma famille' && s.days[today].journal.gratitude === 'Ma famille', JSON.stringify(kept));
   await page.evaluate(() => document.activeElement.blur());
+  // Notifications et rappels (v2.1)
+  await page.evaluate(() => location.hash = '#rappels'); await page.waitForSelector('#nc-status');
+  const ncTxt = await page.textContent('#nc-active');
+  ok('Rappels : écran affiché, canaux réels indiqués (sans push : app ouverte seulement / autorisation)', (await page.$$('#nc-active .nc-chan li')).length === 5 && /app est ouverte|non autorisées/.test(ncTxt) && (await page.$$('#nc-active .nc-next li')).length > 0, ncTxt.slice(0, 120).replace(/\s+/g, ' '));
+  s = await S(page);
+  ok('Rappels : migration (centre créé, anciens rappels en double désactivés, autres conservés)', s.notifCenter && s.notifCenter.cardio.time === '06:30' && !s.settings.reminders.find((r) => r.id === 'sport').on && s.settings.reminders.find((r) => r.id === 'pesee').on && (await page.isVisible('text=désactivés car remplacés')));
+  await page.click('label.chip:has([data-chg=nc-day][data-k=cardio][data-d="0"])'); await page.waitForTimeout(250);
+  await page.fill('[data-chg=nc-time][data-k=muscu]', '19:15'); await page.press('[data-chg=nc-time][data-k=muscu]', 'Tab'); await page.waitForTimeout(250);
+  await page.click('label.switch:has([data-chg=nc-kind][data-k=water])'); await page.waitForTimeout(250);
+  await page.selectOption('[data-chg=nc-pr-before]', '10'); await page.waitForTimeout(250);
+  s = await S(page);
+  ok('Rappels : jour décoché, heure, activation individuelle, avance des prières enregistrés', s.notifCenter.cardio.days[0] === false && s.notifCenter.muscu.time === '19:15' && s.notifCenter.water.on === false && s.notifCenter.prayers.before === 10, JSON.stringify({ d: s.notifCenter.cardio.days[0], t: s.notifCenter.muscu.time, w: s.notifCenter.water.on, b: s.notifCenter.prayers.before }));
+  ok('Rappels : un rappel coupé apparaît « Désactivé »', (await page.textContent('#nc-active [data-kind=water]')).includes('Désactivé'));
+  const cal = await page.evaluate(async () => { const m = await import('./js/views/rappels.js'); const { text, count } = m.calendarText(window.__ndne.store.get()); return { text, count }; });
+  ok('Rappels : export Apple Calendrier (Europe/Paris, alertes, avance 10 min, muscu 19:15)', cal.text.includes('TZID:Europe/Paris') && (cal.text.match(/BEGIN:VALARM/g) || []).length === cal.count && cal.text.includes('TRIGGER:-PT10M') && /DTSTART;TZID=Europe\/Paris:\d{8}T191500/.test(cal.text) && cal.count > 100, cal.count + ' événements');
+  // Safari/iOS : feuille de partage (→ Calendrier) ; Chromium : téléchargement. On intercepte le partage pour le vérifier.
+  await page.evaluate(() => { window.__shared = null; if (navigator.share) navigator.share = async (d) => { window.__shared = d.files?.[0]?.name || 'x'; }; });
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 4000 }).catch(() => null), page.click('[data-act=nc-ics]')]);
+  const shared = await page.evaluate(() => window.__shared);
+  ok('Rappels : bouton d\'export → fichier .ics (partage iOS ou téléchargement)', (dl && dl.suggestedFilename() === '60days-rappels.ics') || shared === '60days-rappels.ics', dl ? 'téléchargement' : 'partage ' + shared);
+  await page.selectOption('[data-chg=nc-tz]', 'auto'); await page.waitForTimeout(200); await page.selectOption('[data-chg=nc-tz]', 'Europe/Paris'); await page.waitForTimeout(200);
+  await page.fill('#push-form [name=url]', 'http://exemple-invalide'); await page.click('#push-form button'); await page.waitForTimeout(600);
+  s = await S(page);
+  ok('Rappels : adresse de serveur push non sécurisée refusée avec message clair', s.notifCenter.push.status === 'off' && /https|Web Push indisponible/.test(s.notifCenter.push.error), s.notifCenter.push.error);
+  await page.evaluate(() => location.hash = '#prieres'); await page.waitForSelector('[data-act=pr-tab][data-v=reglages]'); await page.click('[data-act=pr-tab][data-v=reglages]'); await page.waitForSelector('#pr-notif');
+  ok('Prières : notifications reliées au centre de rappels', await page.isVisible('#pr-notif a[href="#rappels"]'));
   ok('Hors ligne : nouveaux modules en cache', await page.evaluate(async () => !!(await caches.match('./js/milestones.js')) && !!(await caches.match('./js/rebuild.js')) && !!(await caches.match('./js/cycle.js')) && !!(await caches.match('./js/prayers.js')) && !!(await caches.match('./js/views/trading.js'))));
   ok('Aucune erreur JavaScript', errors.length === 0, errors.join(' | '));
   await ctx.close();

@@ -6,7 +6,8 @@
 // Les prières utilisent les horaires calculés chaque jour par prayers.js (ou tes corrections manuelles), jamais des heures fixes.
 import { addDays, dateKey } from './util.js';
 import { programDay } from './training.js';
-import { challengeIndex, inChallenge } from './score.js';
+import { challengeIndex, inChallenge, workoutProgress } from './score.js';
+import { cardioDone } from './program60.js';
 import { challengeDays } from './cycle.js';
 import { dayTimes, instantOf, todayIn } from './prayers.js';
 import { ALL_DAYS, DAY_LABELS, KINDS, KIND_LABEL, freshNotifCenter, mergeNotifCenter } from './notifcenter.js';
@@ -34,11 +35,14 @@ export function dayReminders(s, key, opts = {}) {
   const prog = s.profile && inChallenge(s, i) ? programDay(s.profile, i) : null;
   if (prog) {
     const am = prog.am || null; const pm = prog.pm || (!prog.v60 && prog.type !== 'repos' && prog.type !== 'recup' && prog.type !== 'cardio' && prog.ex?.length ? prog : null);
-    if (nc.cardio.on && nc.cardio.days[wd] && am) {
+    // Séance déjà enregistrée dans l'app : le rappel est retiré (et le serveur push le reçoit à la synchronisation suivante).
+    const d = s.days?.[key];
+    const amDone = am && cardioDone(d, am); const pmDone = pm && (d?.workout?.converted || workoutProgress(d, prog).ratio >= 1);
+    if (nc.cardio.on && nc.cardio.days[wd] && am && !amDone) {
       const t = nc.cardio.time; const walk = am.kind !== 'course';
       add('cardio', t, tz, instantOf(key, t, cfgTz).getTime(), { title: `${walk ? 'Marche rapide' : am.title} · ${am.min} min`, body: `J${i} — ${am.desc || am.title}`, dur: am.min, url: './index.html#sport' });
     }
-    if (nc.muscu.on && nc.muscu.days[wd] && pm) {
+    if (nc.muscu.on && nc.muscu.days[wd] && pm && !pmDone) {
       const t = nc.muscu.time;
       add('muscu', t, tz, instantOf(key, t, cfgTz).getTime(), { title: `Musculation — ${pm.title}`, body: `J${i} — environ ${pm.duration} min, ${pm.ex?.length || 0} exercices. Échauffement, puis la première série.`, dur: pm.duration || 60, url: './index.html#sport' });
     }

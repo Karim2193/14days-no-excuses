@@ -34,10 +34,10 @@ export function render() {
       <input type="time" value="${r.time}" data-chg="rem-time" data-i="${i}" aria-label="Heure ${esc(r.label)}"><div class="grow"><b>${esc(r.label)}</b><input type="text" value="${esc(r.text)}" data-chg="rem-text" data-i="${i}" aria-label="Texte du rappel"></div></li>`).join('')}</ul>
     <details class="limits"><summary>Ce qui fonctionne vraiment sur iPhone</summary>
       <ul class="small">
-        <li><b>Notifications de l'app</b> : iOS 16.4 ou plus récent, app ajoutée à l'écran d'accueil, autorisation donnée. Elles se déclenchent à l'heure prévue <b>quand l'app est ouverte ou en arrière-plan récent</b>. Les rappels « séance non validée », hydratation et bilans sont personnalisés selon tes résultats du jour.</li>
-        <li><b>Limite iOS</b> : une web app ne peut pas programmer seule une notification à heure fixe quand elle est fermée. Il faudrait un serveur d'envoi (Web Push) qui tourne en permanence, ce qui sort du « 100 % gratuit sans serveur ». Je ne fais donc pas semblant.</li>
-        <li><b>Rappels manqués</b> : à chaque ouverture, l'app affiche les rappels passés de la journée.</li>
-        <li><b>Alternative fiable, app fermée</b> : ajoute les rappels à ton Calendrier iPhone (bouton ci-dessous). iOS les déclenche à la minute près, même téléphone verrouillé. Ils ne s'adaptent pas à tes résultats : pour ça, ouvre l'app.</li>
+        <li><b>App ouverte</b> : iOS 16.4 ou plus récent, app ajoutée à l'écran d'accueil, autorisation donnée. Les rappels se déclenchent à l'heure prévue quand l'app est ouverte ou en arrière-plan récent.</li>
+        <li><b>App fermée (Web Push)</b> : une web app ne peut pas programmer seule une notification. Il faut un petit serveur d'envoi : il est prêt (dossier push-server, offre gratuite Cloudflare) et se connecte dans « Notifications et rappels ». Tant qu'il n'est pas connecté, l'écran l'indique clairement.</li>
+        <li><b>Rappels manqués</b> : à chaque ouverture, l'app affiche les rappels sportifs et le bilan passés de la journée.</li>
+        <li><b>Solution de secours, sans serveur</b> : le Calendrier iPhone (bouton ci-dessous). iOS déclenche les alertes à la minute près, même téléphone verrouillé.</li>
       </ul></details>
     <button class="btn primary block" data-act="ics">Ajouter les rappels au Calendrier iPhone (.ics)</button>
     <p class="fine">Le fichier contient un événement avec alarme pour chaque rappel actif, sur les jours restants du challenge. Réexporte-le si tu changes les horaires.</p></section>

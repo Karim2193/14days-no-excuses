@@ -32,18 +32,31 @@ Installable sur l'écran d'accueil de l'iPhone, fonctionne hors ligne, sans comp
 - Les calories du sport sont des **estimations** (MET) et ne sont **pas** ajoutées au budget alimentaire.
 - Objectif « −3 kg » : l'app affiche honnêtement la perte de graisse attendue (≈ déficit × 14 / 7700) et rappelle qu'une partie de la baisse sur la balance est de l'eau/glycogène.
 
-## Modules (v2.0.0)
+## Modules (v2.0.0 → v2.1.0)
 Tableau de bord · Discipline (tâches personnalisables, score /100 pondéré) · Sport (cardio du matin, muscu du soir modifiable, physique, objectif 70 kg) · Nutrition (halal, sans avoine, listes de courses hebdomadaires) · Prières (horaires calculés hors ligne, hors score) · Journal du soir · KD Studio (CRM) · Trading NQ/MNQ (prop firms) · Business (comparatif d'idées) · Bilans J7…J60 · Réglages (copies de sécurité, restauration, exports JSON/CSV).
 
 ## Score de discipline (/100)
 **Cycle 60 DAYS** : moyenne pondérée des catégories Sport 35 · Trading 20 · KD Studio 20 · Business 10 · Discipline 15 (pondération modifiable dans Discipline → ✎). Les prières n'y entrent jamais.
 **Archive 14 jours** (ancien calcul) : Nutrition 30 (calories ±10 % = 18, protéines ≥ 90 % = 12) · Entraînement/récupération 25 (repos planifié = 25 automatiquement) · Hydratation 10 · Pas 15 · Sommeil 10 (≥ 7 h) · Journal 10. Journée réussie ≥ 70.
 
-## Notifications sur iPhone : ce qui marche vraiment
-- iOS 16.4+ et app **ajoutée à l'écran d'accueil** : notifications système autorisables. L'app les déclenche à l'heure prévue **tant qu'elle est ouverte ou en arrière-plan récent**, avec un texte adapté à ta journée (séance non validée, eau en retard, protéines…).
-- Une PWA **ne peut pas** programmer seule une notification quand elle est fermée : il faudrait un serveur Web Push permanent. Pas de fausse promesse ici.
-- **Alternative fiable** : export `.ics` vers le Calendrier iPhone, alarmes natives à la minute près, téléphone verrouillé compris.
-- À l'ouverture, les rappels passés de la journée sont affichés.
+## Notifications et rappels (v2.1.0)
+Écran **Plus → Notifications et rappels**. Une seule source de rappels (`js/reminders.js`) alimente trois canaux :
+- **Rappels prévus** :
+  - cardio ou marche à 06:30, seulement les jours de course ou de marche du programme ;
+  - musculation à 20:00, seulement les jours de séance ;
+  - hydratation toutes les 2 h sur une plage réglable ;
+  - bilan quotidien à 22:00 ;
+  - les cinq prières aux horaires calculés chaque jour pour Dijon (corrections manuelles prises en compte).
+
+  Rien de sportif les jours de repos et de récupération. Une séance déjà enregistrée retire son rappel.
+- **Réglages** : jours, heures, fuseau (Europe/Paris par défaut), interrupteur général et interrupteur par rappel.
+  L'écran indique pour chaque rappel le canal **réellement** actif.
+- **Canal 1, app ouverte** : notifications locales, iOS 16.4+, app ajoutée à l'écran d'accueil.
+- **Canal 2, app fermée (Web Push)** : il faut un serveur d'envoi. GitHub Pages ne peut pas le faire.
+  Le serveur est prêt dans `push-server/` (Cloudflare Workers, offre gratuite) : voir `push-server/README.md`.
+  Il n'est actif qu'une fois déployé par toi et connecté dans l'app.
+- **Canal 3, Apple Calendrier** : export `.ics` (Europe/Paris, alertes, identifiants stables pour réimporter sans doublon),
+  ou abonnement automatique (adresse fournie par le serveur push) qui se met à jour seul.
 
 ## Données
 IndexedDB (principal) + copie dans localStorage, sauvegarde automatique à chaque action et à la fermeture, `navigator.storage.persist()`. Les mises à jour de l'app ne touchent jamais aux données (migrations additives). Export/import JSON dans Réglages. Photos : uniquement sur le téléphone.

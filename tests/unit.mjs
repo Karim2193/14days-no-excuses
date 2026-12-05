@@ -293,6 +293,9 @@ t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].en
   const sM = base(); sM.notifCenter.enabled = false;
   t('Rappels : interrupteur général coupé → aucune notification, calendrier toujours exportable', R.buildSchedule(sM, { from: '2026-12-05', days: 3 }).length === 0 && R.calendarItems(sM, { from: '2026-12-05', days: 3 }).length > 0);
   t('Rappels : après J60, plus de rappel sportif', !R.dayReminders(s, '2027-02-04').some((i) => ['cardio', 'muscu'].includes(i.kind)) && R.dayReminders(s, '2027-02-03').length > 0);
+  const sDone = base(); sDone.days['2026-12-05'] = { cardio: [{ type: 'course', km: 5.71, min: 45 }] };
+  const dDone = R.dayReminders(sDone, '2026-12-05');
+  t('Rappels : course déjà enregistrée → rappel cardio retiré, musculation maintenue', !dDone.some((i) => i.kind === 'cardio') && dDone.some((i) => i.kind === 'muscu'));
   // Changements d'heure (Europe/Paris)
   const sp = base('2027-03-22'); const a27 = R.dayReminders(sp, '2027-03-27'), a28 = R.dayReminders(sp, '2027-03-28');
   const b24 = R.dayReminders(base('2026-10-19'), '2026-10-24'), b25 = R.dayReminders(base('2026-10-19'), '2026-10-25');

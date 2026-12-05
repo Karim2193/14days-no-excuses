@@ -3,7 +3,11 @@
 _Dernière mise à jour : 2026-12-05_
 
 ## État actuel
-**v2.0.0 « 60 DAYS — REBUILD YOURSELF »** terminée et testée sur la branche `feature/60-days` (119/119 unitaires, 135/135 navigateur). `main` = v1.1.0, inchangée. **Rien n'est publié** : la fusion dans `main` et le `git push` attendent ta validation.
+- **v2.0.1** est publiée sur GitHub Pages (`main` = `ff30e98`, tag `v2.0.1`).
+- **v2.1.0 « Notifications et rappels »** est sur la branche `feature/notifications`. Elle n'est **pas publiée**.
+  - Centre de rappels, Web Push (serveur `push-server/` prêt à déployer), export et abonnement Apple Calendrier.
+  - Tests : 156 unitaires, 144 navigateur sous Chromium et sous WebKit, 11 tests push réels (Chromium + service push de Google, app fermée).
+  - À faire par l'utilisateur : déployer le serveur push (`push-server/README.md`), puis valider la publication.
 
 ## Évolution « 60 DAYS — REBUILD YOURSELF » (branche `feature/60-days`, version de référence : tag `v1.1.0`)
 Décisions (05/12/2026) : départ 05/12/2026 → 02/02/2027 (60 jours), historique des 14 premiers jours archivé et consultable, prières suivies hors score /100 (tableau + stats dédiés), horaires calculés pour Dijon (méthode configurable, modification manuelle, hors ligne), sport : 3 courses + 2 marches rapides le matin, 4 musculations le soir, 1 jour de repos complet, nom du dépôt inchangé.
@@ -116,5 +120,6 @@ npm run test:e2e   # après npm install && npx playwright install chromium
 Déploiement : incrémenter `VERSION` dans `sw.js`, puis pousser sur GitHub (Pages).
 
 ## Étape exacte à reprendre
-1. Ouvrir l'app (branche `feature/60-days`, `npm start`) et saisir le **poids de départ réel** (Sport → Physique).
-2. Valider la v2.0.0, puis (sur ta décision) fusionner `feature/60-days` dans `main` et pousser : GitHub Pages republie à la même adresse.
+1. Mettre en service le serveur push : `push-server/README.md` (compte Cloudflare gratuit, clés, `wrangler deploy`).
+2. Valider la v2.1.0 (`feature/notifications`), puis, sur décision de l'utilisateur, fusionner dans `main` en avance rapide et pousser.
+3. Sur l'iPhone : Plus → Notifications et rappels → connecter le serveur → notification test.

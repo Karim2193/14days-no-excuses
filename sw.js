@@ -8,7 +8,7 @@ const ASSETS = [
   './js/views/home.js', './js/views/nutrition.js', './js/views/sport.js', './js/views/coach.js', './js/views/suivi.js', './js/views/stats.js',
   './js/views/body.js', './js/views/report.js', './js/views/settings.js', './js/views/onboarding.js',
   './js/program60.js', './js/discipline.js', './js/prayers.js', './js/csv.js', './js/crm.js', './js/trading.js', './js/ideas.js', './js/shop.js', './js/reviews.js',
-  './js/views/dash.js', './js/views/discipline.js', './js/views/prieres.js', './js/views/journal.js', './js/views/kd.js', './js/views/trading.js', './js/views/business.js', './js/views/bilans.js', './js/views/rappels.js', './js/reminders.js', './js/ics.js', './js/push.js', './js/views/plus.js',
+  './js/views/dash.js', './js/views/discipline.js', './js/views/prieres.js', './js/views/journal.js', './js/views/kd.js', './js/views/trading.js', './js/views/business.js', './js/views/bilans.js', './js/views/rappels.js', './js/reminders.js', './js/notifcenter.js', './js/ics.js', './js/push.js', './js/views/plus.js',
   './js/vendor/zxing.min.js', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/icon-maskable-512.png',
 ];
 

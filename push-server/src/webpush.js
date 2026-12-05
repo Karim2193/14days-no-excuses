@@ -62,7 +62,7 @@ export async function vapidHeader(endpoint, subject, keys, now = Date.now()) {
 }
 
 // Services push reconnus (évite que le serveur serve de relais vers n'importe quelle adresse).
-const PUSH_HOSTS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/];
+const PUSH_HOSTS = [/\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /^android\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /\.notify\.windows\.com$/, /^web\.push\.apple\.com$/, /^jmt\d+\.google\.com$/];
 export function validEndpoint(endpoint, extraHosts = []) {
   try { const u = new URL(endpoint); return u.protocol === 'https:' && [...PUSH_HOSTS, ...extraHosts].some((r) => r.test(u.hostname)); } catch { return false; }
 }
