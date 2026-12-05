@@ -54,7 +54,7 @@ export function render() {
 
 export async function after(root) {
   const el = root.querySelector('#photos'); if (!el) return;
-  const list = await store.listPhotos().catch(() => []);
+  const list = (await store.listPhotos().catch(() => [])).filter((ph) => ph.pose !== 'trade'); // captures de trading exclues
   state.urls.forEach((u) => URL.revokeObjectURL(u)); state.urls = [];
   state.photos = list;
   const cmp = root.querySelector('#photo-cmp');

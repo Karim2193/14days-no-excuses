@@ -27,7 +27,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   const resTxt = await page.textContent('.results');
   ok('Calcul BMR Mifflin (10×77+6,25×174−5×23+5 = 1747,5)', resTxt.includes('1748'), 'BMR affiché');
   ok('TDEE ×1,55 = 2709', resTxt.includes('2709'));
-  await page.click('#ob-go'); await page.waitForSelector('.score-card');
+  await page.click('#ob-go'); await page.waitForSelector('#dash-score');
   let s = await S(page);
   ok('2. Objectif calorique (déficit ≤ 750, ≥ BMR)', s.targets.kcal === 2170 && s.targets.deficit <= 750 && s.targets.kcal >= s.targets.bmr, JSON.stringify({ kcal: s.targets.kcal, deficit: s.targets.deficit }));
   const macroK = s.targets.protein * 4 + s.targets.carbs * 4 + s.targets.fat * 9;
@@ -39,6 +39,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Plan sans lactose ni saumon', !planIds.some((id) => ['skyr', 'fb0', 'grec', 'cottage', 'whey', 'saumon'].includes(id)), [...new Set(planIds)].join(','));
   const dayK = (d) => Object.values(d).reduce((a, m) => a + m.items.reduce((x, it) => x, 0), 0);
   // 4. Ajout d'aliment via le calculateur
+  await page.evaluate(() => location.hash = '#jour'); await page.waitForSelector('.score-card');
   await page.click('[data-act=add-food-quick]'); await page.waitForSelector('#fp-q');
   await page.fill('#fp-q', 'poulet'); await page.waitForTimeout(200);
   await page.click('#fp-res [data-id=poulet]'); await page.fill('#fp-g', '200'); await page.click('#fp-ok'); await page.waitForTimeout(400);
@@ -75,13 +76,22 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Remplacement dans le plan (repas recalculé)', JSON.stringify(s.plan[1].l) !== before);
   await page.click('[data-act=plan-eat][data-meal=b]'); await page.waitForTimeout(300);
   s = await S(page); ok('« J\'ai mangé ce repas » ajoute au journal', s.days[today].foods.filter((f) => f.meal === 'b').length >= 1);
-  await page.click('[data-act=nut-tab][data-v=courses]'); await page.waitForSelector('.shop');
-  const priceTxt = await page.textContent('.price b'); ok('Liste de courses + budget', /€/.test(priceTxt), priceTxt);
-  await page.click('.shop input >> nth=0'); await page.waitForTimeout(200); s = await S(page); ok('Case de courses cochée et gardée', Object.values(s.shopping[1] || {}).some(Boolean));
+  // 60 DAYS : liste de courses hebdomadaire modifiable (catégories imposées, budget, historique), pas de bibliothèque de recettes
+  await page.click('[data-act=nut-tab][data-v=courses]'); await page.waitForSelector('#shop60');
+  await page.fill('#shop60 [name=budget]', '70'); await page.click('#shop60 button.btn.primary'); await page.waitForSelector('.sl');
+  const shopTxt = await page.textContent('#main'); s = await S(page); let L1 = s.shopLists[0];
+  ok('Courses : liste de 7 jours générée, 6 catégories, budget', s.shopLists.length === 1 && L1.days === 7 && L1.budget === 70 && ['Viandes et protéines', 'Féculents', 'Fruits', 'Légumes', 'Produits laitiers', 'Autres produits'].every((c) => shopTxt.includes(c)) && /€/.test(shopTxt));
+  ok('Courses : halal, sans avoine ni porc, riz modéré', !L1.items.some((i) => /avoine|muesli|porc/i.test(i.name)) && L1.items.filter((i) => i.cat === 'prot' && /poulet|dinde|boeuf|bœuf|steak/i.test(i.name)).every((i) => /halal/.test(i.name)), L1.items.map((i) => i.name + ' ' + i.qty).join(', ').slice(0, 300));
+  const siId = await page.getAttribute('.sl input[type=checkbox] >> nth=0', 'data-id');
+  await page.click(`.sl input[type=checkbox][data-id="${siId}"]`); await page.waitForTimeout(200);
+  await page.fill(`.sl .qty[data-id="${siId}"]`, '999'); await page.press(`.sl .qty[data-id="${siId}"]`, 'Tab'); await page.waitForTimeout(300);
+  s = await S(page); L1 = s.shopLists[0]; const si = L1.items.find((i) => i.id === siId); ok('Courses : case cochée et quantité modifiée, gardées', si.checked === true && si.qty === 999, JSON.stringify(si));
+  await page.fill('[data-submit=sl-add] [name=name]', 'Épices'); await page.click('[data-submit=sl-add] button'); await page.waitForTimeout(300);
+  s = await S(page); ok('Courses : produit ajouté', s.shopLists[0].items.some((i) => i.name === 'Épices' && i.custom));
+  await page.click('[data-act=sl-regen]'); await page.click('#sheet [data-x=yes]'); await page.waitForTimeout(500);
+  s = await S(page); ok('Courses : régénération, ancienne liste gardée dans l\'historique', s.shopLists.length === 2 && s.shopLists.filter((l) => l.archived).length === 1 && s.shopLists.find((l) => l.archived).items.some((i) => i.name === 'Épices'));
   await page.click('[data-act=nut-tab][data-v=prep]'); ok('Batch cooking affiché', (await page.textContent('#main')).includes('Protéines'));
-  await page.click('[data-act=nut-tab][data-v=recettes]'); await page.click('[data-act=recipe-new]'); await page.fill('#rc [name=name]', 'Recette test');
-  await page.click('#rc-add'); await page.fill('#fp-q', 'riz'); await page.click('#fp-res [data-id=riz]'); await page.click('#fp-ok'); await page.waitForTimeout(300);
-  await page.click('#rc button.btn.primary.block'); await page.waitForTimeout(300); s = await S(page); ok('Recette personnelle enregistrée', s.recipes.length === 1 && s.recipes[0].items.length === 1);
+  ok('60 DAYS : pas d\'onglet Recettes', !(await page.$('[data-act=nut-tab][data-v=recettes]')));
   // 7. Entraînement
   await page.evaluate(() => location.hash = '#sport'); await page.waitForSelector('.ex');
   const nEx = await page.$$eval('.ex', (x) => x.length);
@@ -90,8 +100,9 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   for (let i = 0; i < nEx; i++) { await page.click(`[data-act=ex-done][data-i="${i}"]`); await page.waitForTimeout(120); }
   s = await S(page); d = s.days[today];
   ok('7. Exercices cochés + charge/reps enregistrées', Object.values(d.workout.ex).filter((e) => e.done).length === nEx && d.workout.ex[0].sets[0].kg === 60 && d.workout.ex[0].sets[0].reps === 8, JSON.stringify({ nEx, ex: d?.workout?.ex }).slice(0, 300));
-  await page.click('[data-act=sp-tab][data-v=cardio]'); await page.fill('#cardio [name=min]', '20'); await page.click('#cardio button.btn.primary'); await page.waitForTimeout(300);
-  s = await S(page); ok('Cardio enregistré avec estimation', s.days[today].cardio.length === 1 && s.days[today].cardio[0].kcal > 0);
+  await page.click('[data-act=sp-tab][data-v=cardio]'); await page.fill('#c60 [name=km]', '5'); await page.fill('#c60 [name=min]', '30'); await page.click('#c60 button.btn.primary'); await page.waitForTimeout(300);
+  s = await S(page); const myRuns = s.days[today].cardio.filter((c) => !c.historic);
+  ok('Cardio enregistré (distance, durée, allure, estimation)', myRuns.length === 1 && myRuns[0].km === 5 && myRuns[0].min === 30 && (await page.textContent('#c60-hist')).includes('6:00 /km') && /≈ \d+ kcal/.test(await page.textContent('#c60-hist')));
   // 7b. Séance : chrono, cases par série, RPE, durée mesurée
   await page.click('[data-act=sp-tab][data-v=jour]'); await page.waitForSelector('#sp-timing');
   await page.click('[data-act=sp-start]'); await page.waitForTimeout(200);
@@ -106,7 +117,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Séance : début/fin, RPE 8/10, série cochée, durée réelle 65 min', d.workout.startAt === '18:00' && d.workout.endAt === '19:05' && d.workout.rpe === 8 && d.workout.ex[0].sets[1].ok === true && wmin === 65, JSON.stringify({ wmin, rpe: d.workout.rpe }));
   ok('Dépense estimée sur la durée réelle', (await page.textContent('#sp-timing')).includes('65 min'));
   // 8. SUIVI QUOTIDIEN
-  await page.click('[data-act=nav][data-v=suivi]'); await page.waitForSelector('#j-morning');
+  await page.click('.tabbar [data-v=plus]'); await page.click('.modgrid [data-v=suivi]'); await page.waitForSelector('#j-morning'); // navigation mobile : Plus → Suivi quotidien
   ok('Onglet « Suivi » dans la navigation principale', (await page.textContent('#nav')).includes('Suivi'));
   ok('Calendrier 60 jours affiché, 4 jalons marqués', (await page.$$('.cal14 .d14')).length === 60 && (await page.$$('.cal14 .d14.ms')).length === 4);
   await page.fill('#j-morning [data-f=weight]', '76.6'); await page.press('#j-morning [data-f=weight]', 'Tab');
@@ -143,21 +154,26 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   await page.press('#j-journal [data-f=belly]', 'Tab'); await page.waitForTimeout(200);
   s = await S(page); d = s.days[today];
   ok('8. Suivi enregistré (pas, sommeil, eau, ressenti, commentaire, ventre)', d.steps === 10500 && d.sleep === 7.5 && d.water === 3650 && d.energy === 8 && d.motivation === 9 && d.comment === 'Bonne journée de test' && d.belly === 90);
+  // Journal du soir 60 DAYS : 3 réponses sur 7 valident l'objectif « journal »
+  await page.evaluate(() => location.hash = '#journal'); await page.waitForSelector('#jn-form');
+  for (const [f, v] of [['accomplished', 'Séance + cardio faits'], ['learned', 'Le fractionné se gère à l\'allure'], ['priority', 'Prospection KD à 9 h']]) { await page.fill(`[data-f=${f}]`, v); await page.press(`[data-f=${f}]`, 'Tab'); }
+  await page.waitForTimeout(500); s = await S(page); ok('Journal du soir : réponses enregistrées', s.days[today].journal.priority === 'Prospection KD à 9 h' && s.days[today].journal.learned.includes('fractionné'));
+  await page.evaluate(() => location.hash = '#suivi'); await page.waitForSelector('#j-report');
   // Tableau de contrôle + bilan du soir
   const R = await page.evaluate(() => import('./js/tracking.js').then((m) => { const s = window.__ndne.store.get(); const k = Object.keys(s.days).sort().pop(); return { R: m.eveningReport(s, k), txt: m.reportToText(m.eveningReport(s, k)), cl: m.checklist(s, k) }; }));
   const clDone = Object.fromEntries(R.cl.map((c) => [c.key, c.done]));
   ok('Tableau de contrôle : 8 objectifs vérifiés automatiquement', R.cl.length === 8 && clDone.weigh && clDone.water && clDone.train && clDone.steps && clDone.sleep && clDone.journal && !clDone.nutri, JSON.stringify(clDone));
   ok('Bilan du soir : titre, chiffres et analyse', R.txt.startsWith('BILAN DU JOUR 1/60') && R.txt.includes('Poids : 76,6 kg (-0,4 kg depuis le départ)') && R.txt.includes('Priorité de demain') && R.R.missed.length > 0 && R.R.good.length > 0, R.txt.split('\n').slice(0, 3).join(' | '));
-  ok('Bilan : calories restantes et point faible', R.R.rest === R.R.target - R.R.kcal && R.R.weakest.includes('Nutrition'), R.R.weakest);
+  ok('Bilan : calories restantes et point faible', R.R.rest === R.R.target - R.R.kcal && typeof R.R.weakest === 'string' && R.R.weakest.length > 0, R.R.weakest);
   ok('Bilan affiché dans le Suivi', (await page.textContent('#j-report')).includes('BILAN DU JOUR'));
   const ckTxt = await page.textContent('#j-check .pill'); ok('Contrôle affiché (x/8)', /\d\/8/.test(ckTxt), ckTxt);
   // 9. Score
   const sc = await page.evaluate(() => import('./js/score.js').then((m) => m.dayScore(window.__ndne.store.get(), Object.keys(window.__ndne.store.get().days).sort().pop())));
   const parts = Object.fromEntries(sc.parts.map((p) => [p.key, p.pts]));
-  ok('9. Score : entraînement 25, eau 10, pas 15, sommeil 10, journal 10', parts.training === 25 && parts.water === 10 && parts.activity === 15 && parts.sleep === 10 && parts.journal === 10, JSON.stringify(parts) + ' total ' + sc.total);
+  ok('9. Score 60 DAYS : 5 catégories pondérées (100 pts), sport validé, sans prières', ['sport', 'trading', 'kd', 'business', 'discipline'].every((k) => k in parts) && sc.parts.reduce((a, p) => a + p.max, 0) === 100 && sc.total === sc.parts.reduce((a, p) => a + p.pts, 0) && parts.sport > 0 && !sc.parts.some((p) => /pri[eè]re/i.test(p.key + p.label)), JSON.stringify(parts) + ' total ' + sc.total);
   await page.evaluate(() => location.hash = '#home'); await page.waitForTimeout(200); await page.evaluate(() => location.hash = '#suivi'); await page.waitForSelector('#j-score');
   const badge = await page.textContent('#j-score'); ok('Score affiché = score calculé', badge.startsWith(String(sc.total)), badge);
-  ok('Accueil relié au suivi (contrôle du jour)', await page.evaluate(() => { location.hash = '#home'; return new Promise((r) => setTimeout(() => r(document.querySelector('.cl-mini') != null), 300)); }));
+  ok('Accueil relié au suivi (contrôle du jour)', await page.evaluate(() => { location.hash = '#jour'; return new Promise((r) => setTimeout(() => r(document.querySelector('.cl-mini') != null), 300)); }));
   // Statistiques
   await page.evaluate(() => location.hash = '#stats'); await page.waitForSelector('.v-stats');
   const nCharts = await page.$$eval('.v-stats .chart, .v-stats .chart-empty', (x) => x.length);
@@ -218,13 +234,13 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   // 10-11. Fermeture complète du navigateur puis réouverture
   await page.waitForTimeout(500); await ctx.close();
   ({ ctx, page } = await open());
-  await page.waitForSelector('.score-card');
+  await page.waitForSelector('#dash-score');
   s = await S(page);
-  ok('10-11. Données conservées après fermeture/réouverture', JSON.stringify(s.days) === snapshot && s.profile.weight === 77 && s.profile.height === 174 && s.profile.age === 23 && s.recipes.length === 1 && s.chat.length === 4);
+  ok('10-11. Données conservées après fermeture/réouverture', JSON.stringify(s.days) === snapshot && s.profile.weight === 77 && s.profile.height === 174 && s.profile.age === 23 && s.shopLists.length === 2 && s.chat.length === 4);
   const idb = await page.evaluate(() => new Promise((r) => { const q = indexedDB.open('ndne'); q.onsuccess = () => { const t = q.result.transaction('kv').objectStore('kv').get('state'); t.onsuccess = () => r(!!t.result?.profile); }; }));
   ok('Copie IndexedDB présente', idb);
   // Résilience : si localStorage est vidé, IndexedDB suffit
-  await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForSelector('.score-card');
+  await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForSelector('#dash-score');
   s = await S(page); ok('Reprise depuis IndexedDB seul', JSON.stringify(s.days) === snapshot);
   // Export / import
   const exp = await page.evaluate(() => window.__ndne.store.exportJSON());
@@ -233,15 +249,15 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   const swReg = await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); return !!r; });
   ok('Service worker enregistré (hors ligne)', swReg);
   await page.waitForTimeout(1500);
-  await ctx.setOffline(true); await page.reload(); await page.waitForSelector('.score-card', { timeout: 8000 }).catch(() => {});
-  ok('Fonctionne hors ligne', await page.isVisible('.score-card'));
+  await ctx.setOffline(true); await page.reload(); await page.waitForSelector('#dash-score', { timeout: 8000 }).catch(() => {});
+  ok('Fonctionne hors ligne', await page.isVisible('#dash-score'));
   await ctx.setOffline(false);
   // Correction de profil : un ancien profil 86 kg / 178 cm est migré vers 77 kg / 174 cm / 23 ans sans perte d'historique
   // Le poids du J1 recopié depuis l'ancien profil (86) doit redevenir 77 : c'est la seule valeur du journal qui change.
   await page.evaluate(async () => { const st = window.__ndne.store; st.update((x) => { x.days[x.profile.startDate].weight = 77; }, { silent: true }); await st.saveNow(); });
   const daysBefore = JSON.stringify((await S(page)).days);
   await page.evaluate(async () => { const st = window.__ndne.store; st.update((x) => { x.days[x.profile.startDate].weight = 86; x.plan[1].l.items[0].g = 999; x.profile.weight = 86; x.profile.height = 178; x.profile.age = 32; x.profile.goalWeight = 83; }, { silent: true }); await st.saveNow(); });
-  await page.reload(); await page.waitForSelector('.score-card'); await page.waitForTimeout(300);
+  await page.reload(); await page.waitForSelector('#dash-score'); await page.waitForTimeout(300);
   s = await S(page);
   ok('Migration du profil corrigé (77 kg, 174 cm, 23 ans) + objectifs recalculés', s.profile.weight === 77 && s.profile.height === 174 && s.profile.age === 23 && s.profile.goalWeight === 74 && s.targets.kcal === 2170 && s.targets.bmr === 1748, JSON.stringify({ kcal: s.targets.kcal, bmr: s.targets.bmr, P: s.targets.protein }));
   { const a = JSON.parse(daysBefore), b = s.days; const diffs = []; for (const k of Object.keys(a)) for (const f of Object.keys(a[k])) if (JSON.stringify(a[k][f]) !== JSON.stringify(b[k]?.[f])) diffs.push(k + '.' + f + ':' + JSON.stringify(a[k][f]).slice(0, 40) + '→' + JSON.stringify(b[k]?.[f]).slice(0, 40));
@@ -252,6 +268,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Coach : utilise 77 kg et 2170 kcal', ctxTxt.includes('départ 77 kg') && ctxTxt.includes('2170 kcal') && !ctxTxt.includes('86'), ctxTxt.split('\n')[0]);
   const rep = await page.evaluate(() => import('./js/views/report.js').then((m) => m.reportText(window.__ndne.store.get())));
   ok('Bilan : poids initial 77 kg', rep.includes('77,0 kg') && !rep.includes('86,0'), rep.split('\n')[1]);
+  await page.evaluate(() => location.hash = '#jour'); await page.waitForSelector('.score-card');
   const ui = await page.textContent('#main');
   ok('Interface : plus aucune trace de 86 kg / 178 cm', !/86,0 kg|178 cm/.test(ui) && ui.includes('77,0 kg'), '');
   await page.evaluate(() => location.hash = '#settings'); await page.waitForTimeout(300);
@@ -272,20 +289,25 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   await page.click('[data-act=copy-from][data-meal=b]').catch(() => {});
   // Étapes 0 + 1 (60 DAYS) : donnée réelle du cycle de 14 jours (format v1, départ le 26/11) → copie de sécurité,
   // migration v2, puis bascule 60 jours (J1 = 05/12/2026), 14 premiers jours archivés et consultables, rien de perdu.
-  await page.evaluate(async () => { const st = window.__ndne.store; st.update((x) => { x.schema = 1; delete x.challengeDays; delete x.cycles; delete x.rebuildApplied; delete x.cycleLabel; x.profile.startDate = '2026-11-26'; x.profile.weight = 77; x.plan = Object.fromEntries(Object.entries(x.plan).slice(0, 14)); const E = st.emptyDay(); x.days['2026-11-28'] = { ...E, ...(x.days['2026-11-28'] || {}), weight: 76.8 }; x.days['2026-12-04'] = { ...E, ...(x.days['2026-12-04'] || {}), weight: 75.6 }; }, { silent: true }); await st.saveNow(); });
+  await page.evaluate(async () => { const st = window.__ndne.store; st.update((x) => { x.schema = 1; delete x.challengeDays; delete x.cycles; delete x.rebuildApplied; delete x.cycleLabel; for (const f of ['v60Applied', 'discipline', 'prayerSettings', 'kd', 'trading', 'ideas', 'reviews', 'shopLists', 'program60']) delete x[f]; for (const f of ['program', 'startWeight', 'confirmed60', 'halal', 'riceCap']) delete x.profile[f]; x.profile.diet = 'omnivore'; x.profile.goalWeight = 74; x.profile.dislikes = ''; for (const d of Object.values(x.days)) d.cardio = (d.cardio || []).filter((c) => !c.historic); x.profile.startDate = '2026-11-26'; x.profile.weight = 77; x.plan = Object.fromEntries(Object.entries(x.plan).slice(0, 14)); const E = st.emptyDay(); x.days['2026-11-28'] = { ...E, ...(x.days['2026-11-28'] || {}), weight: 76.8 }; x.days['2026-12-04'] = { ...E, ...(x.days['2026-12-04'] || {}), weight: 75.6 }; }, { silent: true }); await st.saveNow(); });
   const v1 = await S(page); const v1Days = JSON.stringify(v1.days);
   const lastW = Object.keys(v1.days).filter((k) => k <= '2026-12-05' && v1.days[k].weight != null).sort().map((k) => v1.days[k].weight).pop();
   await page.reload(); await page.waitForSelector('#main .view'); await page.waitForTimeout(400);
   s = await S(page);
-  ok('Bascule 60 jours : J1 = 05/12/2026, 60 jours, plan de 60 jours', s.schema === 2 && s.challengeDays === 60 && s.profile.startDate === '2026-12-05' && Object.keys(s.plan).length === 60 && s.rebuildApplied === '2026-12-05');
+  ok('Bascule 60 jours : J1 = 05/12/2026, 60 jours, plan de 60 jours', s.schema === 3 && s.challengeDays === 60 && s.profile.startDate === '2026-12-05' && Object.keys(s.plan).length === 60 && s.rebuildApplied === '2026-12-05');
   ok('Bascule : 14 premiers jours archivés (26/11 → 04/12)', s.cycles.length === 1 && s.cycles[0].label === '14 DAYS — NO EXCUSES' && s.cycles[0].startDate === '2026-11-26' && s.cycles[0].endDate === '2026-12-04' && s.cycles[0].plannedDays === 14 && s.cycles[0].profile.weight === 77, JSON.stringify(s.cycles.map((c) => [c.label, c.startDate, c.endDate])));
-  ok('Bascule : journal intact (aucune journée modifiée ni supprimée)', JSON.stringify(s.days) === v1Days);
+  const noHist = (days) => JSON.stringify(Object.fromEntries(Object.entries(days).map(([k, d]) => [k, { ...d, cardio: (d.cardio || []).filter((c) => !c.historic) }])));
+  ok('Bascule : journal intact (aucune journée modifiée ni supprimée, seule la 1re course est ajoutée)', noHist(s.days) === noHist(JSON.parse(v1Days)));
   ok('Bascule : poids de départ = dernière pesée', s.profile.weight === lastW, `${s.profile.weight} / ${lastW}`);
-  const bk = await page.evaluate(async () => { const st = window.__ndne.store; const l = await st.listBackups(); const get = async (r) => { const b = l.find((x) => x.reason === r); return b ? (await st.readBackup(b.key)).state : null; }; const a = await get('avant-migration-v1-vers-v2'); const b = await get('avant-60-days'); return { a: a && JSON.stringify(a.days), as: a?.schema, b: b && JSON.stringify(b.days), bd: b?.challengeDays, n: l.length }; });
+  const bk = await page.evaluate(async () => { const st = window.__ndne.store; const l = await st.listBackups(); const get = async (r) => { const b = l.find((x) => x.reason === r); return b ? (await st.readBackup(b.key)).state : null; }; const a = await get('avant-migration-v1-vers-v3'); const b = await get('avant-60-days'); return { a: a && JSON.stringify(a.days), as: a?.schema, b: b && JSON.stringify(b.days), bd: b?.challengeDays, n: l.length }; });
   ok('Copies de sécurité : avant migration (v1) et avant bascule 60 jours, complètes', bk.a === v1Days && bk.as === 1 && bk.b === v1Days && bk.bd === 14, `${bk.n} copie(s)`);
+  ok('Modules 60 DAYS : programme v60, objectif 70 kg, halal sans avoine', s.profile.program === 'v60' && s.profile.goalWeight === 70 && s.profile.diet === 'sans_porc' && /avoine/.test(s.profile.dislikes) && !!s.v60Applied);
+  ok('Poids de départ NON inventé : vide, objectifs provisoires', s.profile.startWeight === null && s.targets.provisional === true);
+  ok('Première séance historique : 05/12/2026, course 5,71 km, 45 min (une seule fois)', s.days['2026-12-05'].cardio.filter((c) => c.historic && c.km === 5.71 && c.min === 45 && c.type === 'course').length === 1);
+  ok('Copie de sécurité avant modules 60 DAYS', await page.evaluate(async () => (await window.__ndne.store.listBackups()).some((b) => b.reason === 'avant-modules-60-days')));
   ok('Message de bienvenue 60 DAYS affiché', (await page.textContent('#toasts')).includes('60 DAYS'));
   // Identité et accueil
-  await page.evaluate(() => location.hash = '#home'); await page.waitForSelector('.score-card');
+  await page.evaluate(() => location.hash = '#jour'); await page.waitForSelector('.score-card');
   const home = await page.textContent('#main');
   ok('Accueil : 60 DAYS — REBUILD YOURSELF, Jour x/60, jalons', home.includes('60 DAYS') && home.includes('REBUILD YOURSELF') && !home.includes('NO EXCUSES') && /JOUR \d+\/60/.test(home) && (await page.$$('.ms-row .mst')).length === 4 && (await page.$$('.rdots .rdot')).length === 60 && (await page.$$('.rdots .rdot.ms')).length === 4);
   ok('Accueil : prochain jalon annoncé', /Prochain jalon : J15|Jalon J15 aujourd/.test(home));
@@ -308,7 +330,115 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Bilan : archive 14 DAYS consultable (9/14 jours, poids initial 77 kg)', ar.includes('Archive') && ar.includes('9/14 jours') && ar.includes('77,0 kg') && !(await page.$('#jalons')));
   await page.click('[data-act=report-cycle][data-v=""]'); await page.waitForTimeout(300);
   ok('Bilan : retour au cycle en cours', !!(await page.$('#jalons')));
-  ok('Hors ligne : nouveaux modules en cache', await page.evaluate(async () => !!(await caches.match('./js/milestones.js')) && !!(await caches.match('./js/rebuild.js')) && !!(await caches.match('./js/cycle.js'))));
+  // ——— Modules 60 DAYS (données migrées, J1 = aujourd'hui) ———
+  const fire = (sel, v) => page.$eval(sel, (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+  const dsc = () => page.evaluate(() => import('./js/score.js').then((m) => m.dayScore(window.__ndne.store.get(), Object.keys(window.__ndne.store.get().days).filter((k) => k <= '2026-12-05').sort().pop()).total));
+  await page.evaluate(() => location.hash = '#home'); await page.waitForSelector('#dash-score');
+  const dashTxt = await page.textContent('#main');
+  ok('Tableau de bord : jour /60, restants, score /100, sport, KD, trading, prières, échéances, journal', ['/60', 'jours restants', 'Score de discipline', 'Progression de la semaine', 'KD Studio', 'Trading', 'Prières', 'Échéances', 'Dernier bilan du soir'].every((x) => dashTxt.includes(x)), '');
+  ok('Navigation mobile : 5 onglets (Accueil, Discipline, Sport, Nutrition, Plus)', (await page.$$eval('.tabbar .nb', (els) => els.filter((e) => e.offsetParent).map((e) => e.dataset.v).join(','))) === 'home,discipline,sport,nutrition,plus');
+  // Discipline
+  await page.click('.tabbar [data-v=discipline]'); await page.waitForSelector('#dc-score');
+  const sc0 = await dsc();
+  ok('Discipline : cardio du matin validé automatiquement par la course du 05/12', await page.isDisabled('[data-act=dc-toggle][data-id=cardio]'));
+  await page.click('[data-act=dc-toggle][data-id=tr_formation]'); await page.waitForTimeout(300);
+  s = await S(page); const sc1 = await dsc();
+  ok('Discipline : tâche cochée, enregistrée, score augmenté', s.days[today].tasks.tr_formation === true && sc1 > sc0, `${sc0} → ${sc1}`);
+  await page.click('[data-act=dc-edit]'); await page.waitForSelector('.weights');
+  await page.fill('form[data-cat=business] [name=label]', 'Lire 20 pages'); await page.click('form[data-cat=business] button'); await page.waitForTimeout(300);
+  await fire('[data-chg=dc-weight][data-c=trading]', '50'); await page.waitForTimeout(300);
+  await page.fill('[data-chg=dc-label][data-id=organisation]', 'Planifier la journée'); await page.press('[data-chg=dc-label][data-id=organisation]', 'Tab'); await page.waitForTimeout(300);
+  s = await S(page);
+  ok('Discipline : tâche ajoutée, renommée, pondération modifiée', s.discipline.tasks.some((t) => t.label === 'Lire 20 pages' && t.cat === 'business') && s.discipline.tasks.find((t) => t.id === 'organisation').label === 'Planifier la journée' && s.discipline.weights.trading === 50);
+  await page.click('[data-act=dc-edit]'); await page.waitForSelector('#dc-score');
+  // Prières : indépendantes du score
+  const scBeforePr = await dsc();
+  await page.evaluate(() => location.hash = '#prieres'); await page.waitForSelector('#pr-list');
+  const times = await page.$$eval('#pr-list .pr-time', (els) => els.map((e) => e.textContent.trim().slice(0, 5)));
+  ok('Prières : 5 horaires calculés pour Dijon (format HH:MM, ordre croissant)', times.length === 5 && times.every((t) => /^\d\d:\d\d$/.test(t)) && times.join() === [...times].sort().join(), times.join(' '));
+  for (const p of ['fajr', 'dhuhr', 'asr', 'maghrib']) await page.click(`[data-act=pr-set][data-p=${p}][data-v=ontime]`);
+  await page.click('[data-act=pr-set][data-p=isha][data-v=late]'); await page.click('label.chip:has([data-chg=pr-extra][data-v=quran])'); await page.waitForTimeout(300);
+  s = await S(page);
+  ok('Prières : statuts enregistrés (à l\'heure / en retard) + Coran', s.days[today].prayers.fajr === 'ontime' && s.days[today].prayers.isha === 'late' && s.days[today].spiritual.quran === true);
+  ok('Prières : jamais dans le score de discipline', (await dsc()) === scBeforePr, `${scBeforePr} / ${await dsc()}`);
+  await page.click('[data-act=pr-tab][data-v=stats]'); await page.waitForTimeout(300); ok('Prières : statistiques hebdo', (await page.textContent('#main')).includes('7 derniers jours'));
+  await page.click('[data-act=pr-tab][data-v=reglages]'); await page.waitForSelector('#pr-settings');
+  await fire('[data-chg=pr-method]', 'MWL'); await page.waitForTimeout(200); await fire('[data-chg=pr-override][data-p=fajr]', '06:30'); await page.waitForTimeout(300);
+  s = await S(page); const tP = await page.evaluate(() => import('./js/prayers.js').then((m) => m.dayTimes('2026-12-05', window.__ndne.store.get().prayerSettings).rows[0]));
+  ok('Prières : méthode configurable et horaire modifié à la main', s.prayerSettings.method === 'MWL' && tP.time === '06:30' && tP.manual === true);
+  await fire('[data-chg=pr-city]', 'Istanbul'); await page.waitForTimeout(300);
+  const ist = await page.evaluate(() => { const s = window.__ndne.store.get(); return [s.prayerSettings.city, s.prayerSettings.tz]; });
+  ok('Prières : changement de ville (voyage), fuseau automatique', ist[0] === 'Istanbul' && ist[1] === 'auto');
+  await fire('[data-chg=pr-city]', 'Dijon'); await page.waitForTimeout(200);
+  // Journal : recherche
+  await page.evaluate(() => location.hash = '#journal'); await page.waitForSelector('#jn-form');
+  await page.click('[data-act=jn-tab][data-v=hist]'); await page.fill('[data-submit=jn-search] [name=q]', 'fractionne'); await page.click('[data-submit=jn-search] button'); await page.waitForTimeout(300);
+  ok('Journal : recherche par mot-clé (sans accents) avec surlignage', (await page.$$('.jn-entry')).length === 1 && !!(await page.$('.jn-entry mark')));
+  // KD Studio
+  await page.evaluate(() => location.hash = '#kd'); await page.waitForSelector('#kd-goal');
+  for (const [c, st] of [['Boulangerie Martin', 'gagne'], ['Garage Dupont', 'devis']]) {
+    await page.click('[data-act=kd-new]'); await page.waitForSelector('#kd-form');
+    await page.fill('#kd-form [name=company]', c); await page.selectOption('#kd-form [name=status]', st); await page.fill('#kd-form [name=nextAction]', 'Relancer'); await page.fill('#kd-form [name=nextDate]', '2026-12-07');
+    await page.click('#kd-form button.btn.primary'); await page.waitForTimeout(400);
+  }
+  s = await S(page); const kdm = await page.evaluate(() => import('./js/crm.js').then((m) => m.metrics(window.__ndne.store.get().kd, '2026-12-05')));
+  ok('KD Studio : prospects ajoutés, CA du mois et entonnoir', s.kd.prospects.length === 2 && kdm.revenueMonth === 900 && kdm.signed === 1 && kdm.quotes === 2 && (await page.textContent('#main')).includes('900'), JSON.stringify({ r: kdm.revenueMonth, q: kdm.quotes }));
+  await page.click('[data-act=kd-tab][data-v=crm]'); await page.waitForSelector('.crm');
+  await page.click('.crm li:has-text("Garage Dupont") button'); await page.waitForSelector('#kd-form'); await page.click('#sheet [data-x=del]'); await page.waitForTimeout(500);
+  await page.click('#sheet [data-x=no]'); await page.waitForTimeout(400); s = await S(page);
+  ok('KD Studio : suppression annulée = rien supprimé', s.kd.prospects.length === 2);
+  await page.click('.crm li:has-text("Garage Dupont") button'); await page.waitForSelector('#kd-form'); await page.click('#sheet [data-x=del]'); await page.waitForTimeout(500);
+  await page.click('#sheet [data-x=yes]'); await page.waitForTimeout(600); s = await S(page);
+  ok('KD Studio : suppression confirmée, copie de sécurité avant', s.kd.prospects.length === 1 && await page.evaluate(async () => (await window.__ndne.store.listBackups()).some((b) => b.reason === 'avant-suppression-prospect')));
+  // Trading
+  await page.evaluate(() => location.hash = '#trading'); await page.waitForSelector('[data-act=tr-new]');
+  for (const [e, sl, tp, r] of [['21000', '20990', '21020', '40'], ['21050', '21060', '21030', '-20']]) {
+    await page.click('[data-act=tr-new]'); await page.waitForSelector('#tr-form');
+    await page.fill('#tr-form [name=setup]', 'ORB'); await page.fill('#tr-form [name=entry]', e); await page.fill('#tr-form [name=sl]', sl); await page.fill('#tr-form [name=tp]', tp); await page.fill('#tr-form [name=result]', r);
+    if (r.startsWith('-')) await page.selectOption('#tr-form [name=direction]', 'short');
+    await page.click('#tr-form > button.btn.primary'); await page.waitForTimeout(400);
+  }
+  s = await S(page); const ts = await page.evaluate(() => import('./js/trading.js').then((m) => m.stats(window.__ndne.store.get().trading.trades)));
+  ok('Trading : 2 trades, réussite 50 %, profit factor 2, risque calculé (MNQ 10 pts = 20 $)', s.trading.trades.length === 2 && ts.winRate === 50 && ts.profitFactor === 2 && ts.total === 20 && ts.maxDrawdown === 20, JSON.stringify(ts).slice(0, 160));
+  await page.click('[data-act=tr-tab][data-v=stats]'); await page.waitForSelector('#tr-stats');
+  await page.click('[data-act=tr-tab][data-v=comptes]'); await page.click('[data-act=tr-acc-new]'); await page.waitForSelector('#acc-form');
+  await page.fill('#acc-form [name=firm]', 'Apex'); await page.click('#acc-form button.btn.primary'); await page.waitForTimeout(300);
+  ok('Trading : compte prop firm suivi (objectif, marge avant perte max)', (await S(page)).trading.accounts.length === 1 && (await page.textContent('#main')).includes('Marge avant perte max'));
+  // Business
+  await page.evaluate(() => location.hash = '#business'); await page.waitForSelector('[data-act=bz-new]');
+  await page.click('[data-act=bz-new]'); await page.fill('#bz-form [name=name]', 'Formation en ligne'); await page.fill('#bz-form [name=invest]', '1000'); await page.fill('#bz-form [name=monthlyCost]', '200'); await page.fill('#bz-form [name=revenue]', '2000');
+  await page.click('#bz-form button.btn.primary'); await page.waitForTimeout(300);
+  await page.click('[data-act=bz-tab][data-v=compare]'); await page.waitForSelector('#bz-table');
+  const bzRow = await page.textContent('#bz-table tbody tr');
+  ok('Business : idée chiffrée et tableau comparatif (bénéfice 1 800 €, marge 90 %)', (await S(page)).ideas.length === 1 && /1\s?800/.test(bzRow) && bzRow.includes('90 %'), bzRow.replace(/\s+/g, ' ').slice(0, 160));
+  // Bilans
+  await page.evaluate(() => location.hash = '#bilans'); await page.waitForSelector('#rv-7');
+  ok('Bilans : J7 provisoire avec 3 axes d\'amélioration', (await page.textContent('#rv-7')).includes('provisoire') && (await page.$$('#rv-7 ol li')).length === 3 && (await page.$$('.rv-chips button')).length === 9);
+  // Sport 60 DAYS
+  await page.evaluate(() => location.hash = '#sport'); await page.waitForSelector('#sp-am');
+  ok('Sport : séance du jour = course le matin + haut du corps le soir', (await page.textContent('#sp-am')).includes('Course') && (await page.textContent('#main')).includes('Haut du corps A'));
+  await page.click('[data-act=sp-tab][data-v=prog]'); await page.waitForSelector('.proglist .wk-h'); ok('Sport : programme 60 jours en 9 semaines, semaines 4 et 8 allégées', (await page.$$('.proglist .wk-h')).length === 9 && (await page.textContent('.proglist')).includes('Semaine 4 · allégée'));
+  await page.click('[data-act=sp-tab][data-v=edit]'); await page.waitForSelector('#pe');
+  await page.fill('[data-chg=pe-ex][data-c=HA][data-i="0"][data-f=name]', 'Développé couché haltères'); await page.press('[data-chg=pe-ex][data-c=HA][data-i="0"][data-f=name]', 'Tab'); await page.waitForTimeout(300);
+  s = await S(page); ok('Sport : exercice modifié dans le programme, séance du jour déjà commencée inchangée', s.program60.sessions.HA.ex[0].name === 'Développé couché haltères' && s.days[today].workout.snap?.ex[0].name === 'Développé couché (barre)');
+  await page.click('[data-act=sp-tab][data-v=physique]'); await page.waitForSelector('#phys-form');
+  ok('Physique : objectif 70 kg, poids de départ à saisir', (await page.textContent('#phys')).includes('70 kg') && (await page.textContent('#phys')).includes('à saisir'));
+  await page.fill('#phys-form [name=startWeight]', '78,4'); await page.click('#phys-form button.btn.primary'); await page.waitForTimeout(400);
+  s = await S(page); ok('Physique : poids de départ saisi → objectifs définitifs recalculés', s.profile.startWeight === 78.4 && s.profile.weight === 78.4 && s.targets.provisional === false && s.targets.kcal >= s.targets.bmr);
+  // Réglages : copies de sécurité
+  await page.evaluate(() => location.hash = '#settings'); await page.waitForSelector('#bk-list [data-act=bk-restore]');
+  ok('Réglages : copies de sécurité listées avec restauration', (await page.$$('#bk-list [data-act=bk-restore]')).length >= 4);
+  // Persistance des nouveaux modules après rechargement
+  await page.reload(); await page.waitForSelector('#main .view'); await page.waitForTimeout(500); s = await S(page);
+  ok('Persistance : modules conservés après rechargement', s.kd.prospects.length === 1 && s.trading.trades.length === 2 && s.ideas.length === 1 && s.days[today].prayers.fajr === 'ontime' && s.discipline.weights.trading === 50 && s.profile.startWeight === 78.4);
+  // Mobile : aucune page ne déborde horizontalement
+  const over = []; for (const v of ['home', 'discipline', 'sport', 'nutrition', 'plus', 'prieres', 'journal', 'kd', 'trading', 'business', 'bilans', 'settings']) { await page.evaluate((h) => location.hash = '#' + h, v); await page.waitForTimeout(300); if (await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)) over.push(v); }
+  ok('Mobile (iPhone 14) : aucune page ne déborde', !over.length, over.join(','));
+  // Ordinateur : barre latérale avec tous les modules
+  const dpage = await ctx.newPage(); await dpage.setViewportSize({ width: 1440, height: 900 }); await dpage.goto(URL0); await dpage.waitForSelector('#dash-score');
+  ok('Ordinateur : barre latérale avec les 17 modules, tableau de bord en grille', await dpage.isVisible('.nav-side') && (await dpage.$$('.nav-side button')).length === 17 && !(await dpage.isVisible('.tabbar .nb')) && (await dpage.evaluate(() => getComputedStyle(document.querySelector('.dash')).display)) === 'grid');
+  await dpage.screenshot({ path: '/tmp/e2e_desktop.png' }); await dpage.close();
+  ok('Hors ligne : nouveaux modules en cache', await page.evaluate(async () => !!(await caches.match('./js/milestones.js')) && !!(await caches.match('./js/rebuild.js')) && !!(await caches.match('./js/cycle.js')) && !!(await caches.match('./js/prayers.js')) && !!(await caches.match('./js/views/trading.js'))));
   ok('Aucune erreur JavaScript', errors.length === 0, errors.join(' | '));
   await ctx.close();
   fs.writeFileSync('/tmp/e2e-results.json', JSON.stringify(results, null, 1));

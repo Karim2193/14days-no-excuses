@@ -48,6 +48,7 @@ const SLOTS = {
 const BOUNDS = {
   whey: [20, 45], prot_pois: [20, 45], oeuf: [110, 220], blanc_oeuf: [100, 300], pst: [40, 90],
   avoine: [30, 100], muesli: [30, 80], pain_complet: [35, 140], galette_riz: [18, 54],
+  riz: [35, 75], riz_complet: [35, 75], // portions de riz modérées (≈ 190 g cuit maximum)
   pdt: [150, 450], patate_douce: [150, 400], lentilles: [40, 110],
   huile_olive: [0, 20], huile_colza: [0, 20], avocat: [0, 100], beurre_cacahuete: [0, 30], chia: [0, 25], choco85: [0, 20],
 };
@@ -104,6 +105,7 @@ export function buildMeal(key, targets, profile, seed, forced = {}) {
   const choose = (list, role, off = 0) => {
     if (forced[role]) return getFood(forced[role]);
     let c = candidates(list, ok);
+    if (role === 'C' && profile.riceCap) { const nr = c.filter((f) => f.id !== 'riz_complet'); if (nr.length) c = nr; } // riz : une seule option sur la liste, quantité plafonnée
     if (role === 'C' && key === 'b') {
       const p = forced.P || null; // œufs → tartines plutôt que porridge
       if (p === 'oeuf' || p === 'blanc_oeuf') { const t = c.filter((f) => ['pain_complet', 'galette_riz'].includes(f.id)); if (t.length) c = t; }

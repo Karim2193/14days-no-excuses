@@ -8,8 +8,19 @@ import { computeTargets } from './nutrition.js';
 import { generatePlan } from './meals.js';
 import { challengeIndex, challengeDays } from './score.js';
 import { BRAND } from './brand.js';
-import { needsRebuild, applyRebuild, REBUILD } from './rebuild.js';
+import { needsRebuild, applyRebuild, REBUILD, needsV60, applyV60 } from './rebuild.js';
 import * as home from './views/home.js';
+import * as dash from './views/dash.js';
+import * as discipline from './views/discipline.js';
+import * as prieres from './views/prieres.js';
+import * as journalView from './views/journal.js';
+import * as kd from './views/kd.js';
+import * as trading from './views/trading.js';
+import * as business from './views/business.js';
+import * as bilans from './views/bilans.js';
+import * as plus from './views/plus.js';
+import { setProgram60 } from './program60.js';
+import { dayTimes, todayIn, instantOf } from './prayers.js';
 import * as nutrition from './views/nutrition.js';
 import * as sport from './views/sport.js';
 import * as coach from './views/coach.js';
@@ -20,10 +31,10 @@ import * as report from './views/report.js';
 import * as settings from './views/settings.js';
 import { profileForm, readProfileForm, resultsHTML } from './views/onboarding.js';
 
-const VIEWS = { home, nutrition, sport, suivi, coach, body, report, settings, stats: statsView };
-const ALIAS = { journal: 'suivi' }; // anciens liens
-const NAV_OF = { body: 'suivi', stats: 'suivi', report: 'home', settings: 'home' };
-const NAV = [['home', 'Accueil', 'home'], ['nutrition', 'Nutrition', 'food'], ['sport', 'Sport', 'sport'], ['suivi', 'Suivi', 'journal'], ['coach', 'Coach', 'coach']];
+const VIEWS = { home: dash, jour: home, discipline, nutrition, sport, prieres, journal: journalView, kd, trading, business, bilans, plus, suivi, coach, body, report, settings, stats: statsView };
+const ALIAS = { today: 'jour' };
+const NAV = [['home', 'Accueil', 'home'], ['discipline', 'Discipline', 'target'], ['sport', 'Sport', 'sport'], ['nutrition', 'Nutrition', 'food'], ['plus', 'Plus', 'grid']];
+const IN_NAV = new Set(NAV.map((n) => n[0]));
 const ACTIONS = {};
 for (const v of Object.values(VIEWS)) Object.assign(ACTIONS, v.actions || {});
 
@@ -47,7 +58,10 @@ function render() {
   if (!s.profile) { nav.hidden = true; renderOnboarding(); return; }
   nav.hidden = false;
   setChartDays(challengeDays(s));
-  nav.innerHTML = NAV.map(([id, l, ic]) => `<button class="${(NAV_OF[current] || current) === id ? 'on' : ''}" data-act="nav" data-v="${id}" aria-label="${l}">${icon(ic)}<span>${l}</span></button>`).join('');
+  setProgram60(s.program60);
+  const navOn = IN_NAV.has(current) ? current : 'plus';
+  nav.innerHTML = `<div class="nav-brand">${BRAND.html}</div>` + NAV.map(([id, l, ic]) => `<button class="nb ${navOn === id ? 'on' : ''}" data-act="nav" data-v="${id}" aria-label="${l}">${icon(ic)}<span>${l}</span></button>`).join('')
+    + `<div class="nav-side">${dash.MODULES.map(([id, l, ic]) => `<button class="${current === id ? 'on' : ''}" data-act="nav" data-v="${id}">${icon(ic)}<span>${esc(l)}</span></button>`).join('')}</div>`;
   const y = window.scrollY;
   const v = VIEWS[current];
   try {
@@ -86,6 +100,7 @@ function renderOnboarding() {
       const p = onboardStep.p;
       store.update((s) => {
         s.profile = p; s.targets = computeTargets(p, challengeDays(s)); s.plan = generatePlan(s.targets, p, challengeDays(s));
+        if (needsV60(s)) { s.profile.startWeight = p.weight; s.profile.confirmed60 = true; applyV60(s, { today: dateKey() }); } // poids saisi à l'instant = poids de départ réel
         const d = store.day(p.startDate <= dateKey() ? dateKey() : p.startDate);
         if (p.startDate === dateKey()) { d.weight = p.weight; if (p.waist) d.waist = p.waist; }
         if (p.trainTime) { const r = s.settings.reminders.find((x) => x.id === 'sport'); if (r) r.time = p.trainTime; }
@@ -128,7 +143,28 @@ document.addEventListener('submit', async (e) => {
   const fn = ACTIONS[form.dataset.submit]; if (!fn) return;
   try { const r = await fn(form, e); if (r !== false) scheduleRender(); } catch (err) { console.error(err); toast('Erreur : ' + err.message, 'bad'); }
 });
+let liveT = 0;
+document.addEventListener('input', (e) => {
+  const el = e.target.closest('[data-live]'); if (!el) return;
+  const fn = ACTIONS[el.dataset.chg]; if (!fn) return;
+  clearTimeout(liveT); liveT = setTimeout(() => { try { fn(el, e); } catch (err) { console.error(err); } }, 400);
+});
 window.addEventListener('hashchange', () => { if (sheetOpen()) closeSheet(); route(); render(); window.scrollTo(0, 0); });
+
+// Prières : notification à l'heure (app ouverte ou en arrière-plan récent).
+function checkPrayers() {
+  const s = store.get(); const cfg = s?.prayerSettings; if (!s?.profile || !cfg?.notify) return;
+  try {
+    const k = todayIn(cfg); const now = Date.now(); const { rows } = dayTimes(k, cfg);
+    for (const r of rows) {
+      const at = (r.manual ? instantOf(k, r.time, cfg) : r.date).getTime(); const id = `${k}:${r.id}`;
+      if (now >= at && now - at < 10 * 60000 && !cfg.lastFired?.[id]) {
+        store.update((st) => { st.prayerSettings.lastFired = { ...(st.prayerSettings.lastFired || {}), [id]: now }; }, { silent: true });
+        notify.show(`${r.label} · ${r.time}`, `C'est l'heure de ${r.label}.`, 'prayer-' + r.id); toast(`${r.label} · ${r.time}`, 'push');
+      }
+    }
+  } catch (e) { console.warn('prières', e); }
+}
 
 // Rappels déclenchés pendant que l'app est ouverte / rappels manqués à l'ouverture
 function onReminders(fired) {
@@ -163,8 +199,17 @@ async function boot() {
     await store.saveNow();
     rebuilt = true;
   }
+  // Modules 60 DAYS (programme, objectif 70 kg, halal, première course du 05/12) : une seule fois, après copie de sécurité.
+  if (needsV60(store.get())) {
+    await store.backupState('avant-modules-60-days');
+    store.update((st) => { applyV60(st, { today: dateKey() }); }, { silent: true });
+    await store.saveNow();
+  }
+  // Bilans hebdomadaires échus : enregistrés automatiquement (historique conservé).
+  try { const saved = bilans.autoSave(store.get()); if (saved.length) { await store.saveNow(); setTimeout(() => toast(`Bilan J${saved[saved.length - 1]} disponible dans Bilans.`, 'good'), 600); } } catch (e) { console.warn('bilans', e); }
   route();
   store.subscribe(scheduleRender);
+  setInterval(checkPrayers, 30000); setTimeout(checkPrayers, 3000);
   render();
   document.getElementById('splash')?.remove();
   if (rebuilt) toast(`${BRAND.name} : J1 le 5 déc., J60 le 2 févr. Tes 14 premiers jours sont archivés (Bilan → Cycles précédents).`, 'good');

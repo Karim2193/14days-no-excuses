@@ -36,9 +36,9 @@ export function compute(s) {
   }
   const perfRows = Object.entries(perf).map(([n, a]) => ({ n, first: a[0], last: a[a.length - 1], diff: a[a.length - 1] - a[0], n2: a.length }));
   // Moyenne de chaque composante du score → forces / faiblesses
-  const keys = ['nutrition', 'training', 'water', 'activity', 'sleep', 'journal'];
   const pool = st.closed.length ? st.closed : st.rows;
-  const comp = keys.map((key) => { const parts = pool.map((r) => r.parts.find((p) => p.key === key)); const max = parts[0]?.max || 1; const a = avg(parts.map((p) => p.pts / p.max)) ?? 0; return { key, label: parts[0]?.label || key, pct: Math.round(a * 100), max }; });
+  const keys = [...new Set(pool.flatMap((r) => r.parts.map((p) => p.key)))]; // ancien score (6 composantes) ou score 60 DAYS (catégories)
+  const comp = keys.map((key) => { const parts = pool.map((r) => r.parts.find((p) => p.key === key)).filter((p) => p && p.max); const max = parts[0]?.max || 1; const a = avg(parts.map((p) => p.pts / p.max)) ?? 0; return { key, label: parts[0]?.label || key, pct: Math.round(a * 100), max }; });
   return { N, st, final, ws, w0, w1, wDiff: w1 != null ? w1 - w0 : null, trendDiff: first3.length && last3.length ? avg(last3) - avg(first3) : null, waist0, waist1, kcalAvg, protAvg, perfRows, comp };
 }
 
@@ -63,7 +63,7 @@ export function render() {
   if (R.kcalAvg != null && R.kcalAvg < T.kcal * 0.8) errors.push(`Calories moyennes trop basses (${r0(R.kcalAvg)} kcal) : risque de perte musculaire et de fatigue.`);
   if (R.protAvg != null && R.protAvg < T.protein * 0.85) errors.push(`Protéines insuffisantes en moyenne (${r0(R.protAvg)} g vs ${T.protein} g).`);
   const devs = st.rows.filter((r) => s.days[r.k]?.deviation).length; if (devs) errors.push(`${devs} journée(s) avec écart alimentaire.`);
-  for (const w of weak) errors.push(`Point faible : ${LABELS[w.key]} (${w.pct} % des points).`);
+  for (const w of weak) errors.push(`Point faible : ${LABELS[w.key] || w.label} (${w.pct} % des points).`);
   return `<header class="topbar"><button class="iconbtn" data-act="nav" data-v="home" aria-label="Retour">${icon('back')}</button><div class="title">${entry ? 'Archive' : R.final ? 'Bilan final' : 'Bilan provisoire'}</div><button class="iconbtn" data-act="report-share" aria-label="Exporter">${icon('copy')}</button></header>
   <div class="report-page" id="report">
   <section class="card hero-report"><div class="eyebrow">${entry ? `${esc(entry.label)} · ${fmtDate(entry.startDate, false)} → ${fmtDate(entry.endDate, false)} · ${entry.lastIndex}/${entry.plannedDays} jours` : R.final ? `${N} jours terminés` : `Jour ${Math.min(N, st.iToday)}/${N} · rapport complet à la fin du challenge`}</div><h1>${st.avgAll}<span>/100</span></h1><p class="muted">score moyen de discipline</p>
@@ -77,7 +77,7 @@ export function render() {
     <p class="small muted">Meilleur jour : ${st.best ? `J${st.best.i} (${st.best.total})` : '—'} · Pire jour : ${st.worst ? `J${st.worst.i} (${st.worst.total})` : '—'}</p></section>
   <section class="card"><h3>Performances</h3>${R.perfRows.length ? `<ul class="hist">${R.perfRows.map((p) => `<li><span>${esc(p.n)}</span><span>${p.first} → ${p.last} kg <b class="${p.diff > 0 ? 'green' : ''}">${p.diff > 0 ? '+' : ''}${p.diff}</b></span></li>`).join('')}</ul>` : '<p class="muted small">Aucune charge enregistrée.</p>'}</section>
   <section class="card"><h3>Répartition des points</h3><ul class="score-parts">${R.comp.map((c) => `<li><div class="row between"><span>${esc(c.label)}</span><b>${c.pct} %</b></div><div class="pbar-track"><div class="pbar-fill" style="width:${c.pct}%"></div></div></li>`).join('')}</ul></section>
-  <section class="card"><h3>Points forts</h3>${strengths.length ? `<ul class="insights">${strengths.map((c) => `<li class="tone-good">${esc(LABELS[c.key])} : ${c.pct} % des points.</li>`).join('')}</ul>` : '<p class="muted small">Aucun point fort net pour l\'instant. Ça se construit.</p>'}</section>
+  <section class="card"><h3>Points forts</h3>${strengths.length ? `<ul class="insights">${strengths.map((c) => `<li class="tone-good">${esc(LABELS[c.key] || c.label)} : ${c.pct} % des points.</li>`).join('')}</ul>` : '<p class="muted small">Aucun point fort net pour l\'instant. Ça se construit.</p>'}</section>
   <section class="card"><h3>Analyse des erreurs</h3>${errors.length ? `<ul class="insights">${errors.map((e) => `<li class="tone-warn">${esc(e)}</li>`).join('')}</ul>` : '<p class="good small">Rien à signaler. Exécution propre.</p>'}</section>
   <section class="card"><h3>Recommandations pour la suite</h3><ul class="insights">${(weak.length ? weak : sorted.slice(-2)).map((w) => `<li class="tone-info">${esc(RECO[w.key])}</li>`).join('')}
     <li class="tone-info">Pour continuer : relance un cycle de ${N} jours avec ton nouveau poids (Réglages → Profil). Les objectifs seront recalculés. Garde le même déficit modéré, pas plus.</li>

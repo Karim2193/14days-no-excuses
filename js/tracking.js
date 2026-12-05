@@ -4,6 +4,7 @@ import { dayScore, challengeIndex, keyForIndex, totals, workoutProgress, SUCCESS
 import { isTrainingType, programDay, TYPE_LABEL } from './training.js';
 import { displayDays } from './cycle.js';
 import { waterTarget } from './nutrition.js';
+import { journalAnswers } from './discipline.js';
 
 export const WATER_MAX_DAY = 5000;      // au-delà : avertissement (risque d'hyponatrémie, aucun bénéfice)
 export const WATER_MAX_ADD = 1500;      // une prise personnalisée ne dépasse pas 1,5 L
@@ -56,10 +57,10 @@ export function checklist(s, k) {
     { key: 'nutri', label: 'Objectif nutritionnel suivi', done: d.foods?.length > 0 && Math.abs(t.kcal / T.kcal - 1) <= 0.1, info: d.foods?.length ? `${r0(t.kcal)} / ${T.kcal} kcal` : 'rien noté' },
     { key: 'prot', label: 'Protéines atteintes', done: t.p >= T.protein * 0.9, info: `${r0(t.p)} / ${T.protein} g` },
     { key: 'water', label: 'Hydratation suivie', done: (d.water || 0) >= wt * 0.9, info: `${((d.water || 0) / 1000).toFixed(1)} / ${(wt / 1000).toFixed(1)} L` },
-    { key: 'train', label: isT ? 'Entraînement effectué' : 'Repos planifié respecté', done: part('training')?.pts === 25, info: isT ? (d.workout?.converted ? 'converti en récupération' : `${workoutProgress(d, prog).done}/${workoutProgress(d, prog).total} exercices`) : TYPE_LABEL[prog?.type] || '' },
+    { key: 'train', label: isT ? 'Entraînement effectué' : 'Repos planifié respecté', done: sc.v60 ? (!prog?.pm || !!(d.workout?.completedAt || d.workout?.converted) || !!sc.tasks?.find((x) => x.id === 'muscu')?.done) : part('training')?.pts === 25, info: isT ? (d.workout?.converted ? 'converti en récupération' : `${workoutProgress(d, prog).done}/${workoutProgress(d, prog).total} exercices`) : TYPE_LABEL[prog?.type] || '' },
     { key: 'steps', label: 'Activité quotidienne réalisée', done: (d.steps || 0) >= goal, info: `${(d.steps || 0).toLocaleString('fr-FR')} / ${goal.toLocaleString('fr-FR')} pas` },
     { key: 'sleep', label: 'Sommeil suivi (7 h et plus)', done: d.sleep != null && d.sleep >= 7, info: d.sleep != null ? `${String(d.sleep).replace('.', ',')} h` : 'non renseigné' },
-    { key: 'journal', label: 'Journal complété', done: part('journal')?.pts === 10, info: part('journal')?.why || 'complet' },
+    { key: 'journal', label: 'Journal complété', done: sc.v60 ? journalAnswers(d) >= 3 : part('journal')?.pts === 10, info: sc.v60 ? `${journalAnswers(d)}/7 réponses` : part('journal')?.why || 'complet' },
   ];
 }
 

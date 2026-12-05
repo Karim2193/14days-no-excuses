@@ -1,15 +1,18 @@
 // Persistance : IndexedDB (principal) + copie miroir dans localStorage (secours).
 // Sauvegarde automatique (debounce) + sauvegarde forcée à la mise en arrière-plan.
 import { dateKey } from './util.js';
+import { freshDiscipline } from './discipline.js';
+import { freshPrayerSettings } from './prayers.js';
+import { freshKD } from './crm.js';
+import { freshTrading } from './trading.js';
 import { BRAND } from './brand.js';
 import { NEW_CYCLE_DAYS } from './cycle.js';
 
 const DB_NAME = 'ndne';
 const DB_VERSION = 1;
 const LS_KEY = 'ndne_state_v1';
-export const SCHEMA = 2; // v2 : cycles (durée du challenge + archives)
+export const SCHEMA = 3; // v2 : cycles (durée du challenge + archives) · v3 : modules 60 DAYS (discipline, prières, CRM, trading, idées, bilans)
 const BACKUP_PREFIX = 'backup:';
-const BACKUP_KEEP = 15;
 
 let db = null;
 let state = null;
@@ -36,6 +39,8 @@ export function freshState() {
     schema: SCHEMA, createdAt: Date.now(), profile: null, targets: null, plan: {}, days: {},
     challengeDays: NEW_CYCLE_DAYS, cycleLabel: null, cycles: [], rebuildApplied: 'nouveau-profil',
     customFoods: [], recipes: [], recent: [], offCache: {}, shopping: {}, chat: [],
+    discipline: freshDiscipline(), prayerSettings: freshPrayerSettings(), kd: freshKD(), trading: freshTrading(), ideas: [],
+    reviews: {}, shopLists: [], program60: null,
     settings: { reminders: DEFAULT_REMINDERS.map((r) => ({ ...r })), notif: false, apiKey: '', apiModel: 'claude-haiku-5-5', lastFired: {}, theme: 'dark' },
   };
 }
@@ -47,6 +52,8 @@ export const emptyDay = () => ({
   // Suivi quotidien (v1.1)
   scale10: true, weighTime: null, sleepQuality: null, bedAt: null, wakeAt: null, wakeups: null, wakeFatigue: null, soreness: null, recovery: null,
   waterLog: [], distance: null, belly: null, hips: null,
+  // 60 DAYS (v3) : tâches cochées, prières, pratiques spirituelles, journal du soir, protéines/kcal manuels
+  tasks: {}, prayers: {}, spiritual: {}, journal: {},
 });
 
 function openDB() {
@@ -74,6 +81,10 @@ export function migrate(s) {
   if (s.challengeDays == null) s.challengeDays = 14;
   if (!Array.isArray(s.cycles)) s.cycles = [];
   if (s.rebuildApplied === undefined) s.rebuildApplied = null; // passage à 60 jours encore à faire (voir rebuild.js)
+  // v3 : nouveaux modules (ajout uniquement, rien n'est supprimé)
+  if (s.discipline) { const D = freshDiscipline(); const have = new Set((s.discipline.tasks || []).map((t) => t.id)); s.discipline.tasks = [...(s.discipline.tasks || []), ...D.tasks.filter((t) => !have.has(t.id))]; s.discipline.weights = { ...D.weights, ...(s.discipline.weights || {}) }; if (!s.discipline.wakeTime) s.discipline.wakeTime = D.wakeTime; }
+  if (s.prayerSettings) s.prayerSettings = { ...freshPrayerSettings(), ...s.prayerSettings, offsets: { ...freshPrayerSettings().offsets, ...(s.prayerSettings.offsets || {}) } };
+  if (s.kd) s.kd = { ...freshKD(), ...s.kd }; if (s.trading) s.trading = { ...freshTrading(), ...s.trading };
   for (const k of Object.keys(base)) if (s[k] === undefined) s[k] = base[k];
   for (const k of Object.keys(base.settings)) if (s.settings[k] === undefined) s.settings[k] = base.settings[k];
   const ids = new Set(s.settings.reminders.map((r) => r.id));
@@ -167,6 +178,14 @@ export async function importJSON(text) {
   await saveNow();
   listeners.forEach((l) => l());
 }
+// Restauration d'une copie automatique : l'état actuel est lui-même sauvegardé avant (rien n'est perdu).
+export async function restoreBackup(key) {
+  const b = await readBackup(key); if (!b?.state) throw new Error('Copie introuvable');
+  if (state?.profile) await backupState('avant-restauration', state);
+  state = migrate(JSON.parse(JSON.stringify(b.state)));
+  await saveNow();
+  listeners.forEach((l) => l());
+}
 export async function resetAll() {
   if (state?.profile) await backupState('avant-reinitialisation', state);
   state = freshState();
@@ -182,10 +201,7 @@ export async function backupState(reason = 'manuelle', snap = state) {
   const key = `${BACKUP_PREFIX}${new Date().toISOString()}:${reason}`;
   try {
     await tx('kv', 'readwrite', (st) => st.put({ reason, at: Date.now(), schema: snap.schema || 0, state: JSON.parse(JSON.stringify(snap)) }, key));
-    const keys = (await listBackups()).map((b) => b.key);
-    // On garde les plus récentes ; les copies « avant-migration » ne sont jamais supprimées.
-    const removable = keys.filter((k) => !k.includes('avant-migration'));
-    for (const k of removable.slice(0, Math.max(0, removable.length - BACKUP_KEEP))) await tx('kv', 'readwrite', (st) => st.delete(k));
+    // Aucune copie n'est jamais supprimée automatiquement (choix 60 DAYS : protection maximale contre la perte).
     return key;
   } catch (e) { console.warn('backup', e); return null; }
 }

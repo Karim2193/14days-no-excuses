@@ -3,6 +3,7 @@ import { dateKey, addDays, diffDays, clamp, r0 } from './util.js';
 import { programDay, isTrainingType, sessionKcal } from './training.js';
 import { waterTarget } from './nutrition.js';
 import { challengeDays, DEFAULT_DAYS } from './cycle.js';
+import { disciplineScore } from './discipline.js';
 
 export { challengeDays };
 /** @deprecated utiliser challengeDays(s) : la durée dépend du cycle en cours. */
@@ -60,6 +61,8 @@ export function dayScore(s, k) {
   const d = s.days[k];
   const i = challengeIndex(s, k);
   const prog = i >= 1 ? programDay(s.profile, programIndex(s, i)) : null;
+  // Cycle 60 DAYS : score de discipline pondéré (tâches personnalisables). Les archives gardent l'ancien calcul.
+  if (s.profile?.program === 'v60') { const ds = disciplineScore(s, k, prog); return { ...ds, prog, totals: totals(d), index: i, v60: true }; }
   const T = s.targets;
   const parts = [];
   // Nutrition (30)

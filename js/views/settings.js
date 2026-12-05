@@ -8,8 +8,13 @@ import { computeTargets } from '../nutrition.js';
 import { generatePlan } from '../meals.js';
 import { challengeIndex, challengeDays } from '../score.js';
 import { BRAND } from '../brand.js';
+import { toCSV, downloadText } from '../csv.js';
+import { CSV_COLUMNS as KD_COLS } from '../crm.js';
+import { CSV_COLUMNS as TR_COLS } from '../trading.js';
+import { CARDIO_LABEL, paceOf, fmtPace } from '../program60.js';
+import { PRAYERS } from '../prayers.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '2.0.0';
 
 export function render() {
   const s = store.get(); const T = s.targets;
@@ -46,11 +51,38 @@ export function render() {
     <button class="btn ghost block sm" data-act="replan">Régénérer le programme alimentaire</button>
     <button class="btn danger block sm" data-act="reset">Tout effacer</button></section>
 
+  <section class="card" id="backups"><h3>Copies de sécurité automatiques</h3>
+    <p class="small muted">Une copie complète est faite avant chaque migration, import, restauration, réinitialisation ou suppression importante. Elles ne sont jamais effacées automatiquement. Restaurer une copie sauvegarde d'abord l'état actuel.</p>
+    <button class="btn ghost block sm" data-act="bk-now">Faire une copie maintenant</button>
+    <ul class="deadlines" id="bk-list"><li class="small muted">Chargement…</li></ul></section>
+
+  <section class="card"><h3>Exports CSV (Excel / Numbers)</h3><div class="row gap-s wrap">
+    <button class="btn ghost sm" data-act="csv-x" data-v="jours">Suivi quotidien</button><button class="btn ghost sm" data-act="csv-x" data-v="cardio">Cardio</button>
+    <button class="btn ghost sm" data-act="csv-x" data-v="prieres">Prières</button><button class="btn ghost sm" data-act="csv-x" data-v="kd">KD Studio</button><button class="btn ghost sm" data-act="csv-x" data-v="trading">Trading</button></div></section>
+
   <section class="card"><h3>Installer sur l'iPhone</h3><ol class="small steps"><li>Ouvre l'adresse de l'app dans <b>Safari</b>.</li><li>Touche le bouton <b>Partager</b> (carré avec flèche).</li><li>Choisis <b>« Sur l'écran d'accueil »</b>, puis <b>Ajouter</b>.</li><li>Ouvre l'app depuis la nouvelle icône, puis active les notifications ici.</li></ol>
     <p class="fine">Version ${APP_VERSION} · ${standalone ? 'lancée depuis l\'écran d\'accueil' : 'lancée dans le navigateur'}</p></section>`;
 }
 
+export async function after(root) {
+  const ul = root.querySelector('#bk-list'); if (!ul) return;
+  const list = (await store.listBackups().catch(() => [])).slice().reverse();
+  ul.innerHTML = list.length ? list.map((b) => `<li><div class="row between gap-s"><span class="small">${b.at ? b.at.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '?'}<br><small class="muted">${esc(b.reason.replace(/-/g, ' '))}</small></span><button class="btn ghost sm" data-act="bk-restore" data-k="${esc(b.key)}">Restaurer</button></div></li>`).join('') : '<li class="small muted">Aucune copie pour l\'instant.</li>';
+}
 export const actions = {
+  async 'bk-now'() { const k = await store.backupState('manuelle'); toast(k ? 'Copie de sécurité créée' : 'Copie impossible (stockage indisponible)', k ? 'good' : 'bad'); },
+  async 'bk-restore'(el) {
+    if (!(await confirmSheet('Restaurer cette copie ?', 'L\'état actuel sera d\'abord sauvegardé (tu pourras revenir en arrière), puis remplacé par cette copie.', 'Restaurer', true))) return false;
+    try { await store.restoreBackup(el.dataset.k); toast('Copie restaurée', 'good'); } catch (e) { toast('Restauration impossible : ' + e.message, 'bad'); }
+  },
+  async 'csv-x'(el) {
+    const s = store.get(); const v = el.dataset.v; const keys = Object.keys(s.days).sort(); let rows; let cols;
+    if (v === 'jours') { rows = keys.map((k) => ({ k, ...s.days[k] })); cols = [['k', 'Date'], ['weight', 'Poids (kg)'], ['waist', 'Taille (cm)'], ['sleep', 'Sommeil (h)'], ['water', 'Eau (ml)'], ['steps', 'Pas'], ['energy', 'Énergie /10'], ['motivation', 'Motivation /10'], [(d) => (d.foods || []).reduce((a, f) => a + (f.kcal || 0), 0).toFixed(0), 'Kcal notées'], [(d) => (d.foods || []).reduce((a, f) => a + (f.p || 0), 0).toFixed(0), 'Protéines (g)']]; }
+    else if (v === 'cardio') { rows = keys.flatMap((k) => (s.days[k].cardio || []).map((c) => ({ k, ...c }))); cols = [['k', 'Date'], [(c) => CARDIO_LABEL[c.type] || c.type, 'Type'], ['km', 'Distance (km)'], ['min', 'Durée (min)'], [(c) => (c.km ? fmtPace(paceOf(c.km, c.min)) : ''), 'Allure'], ['rpe', 'Difficulté /10'], ['comment', 'Commentaire']]; }
+    else if (v === 'prieres') { rows = keys.filter((k) => s.days[k].prayers && Object.keys(s.days[k].prayers).length).map((k) => ({ k, ...s.days[k].prayers, ...(s.days[k].spiritual || {}) })); cols = [['k', 'Date'], ...PRAYERS, ['quran', 'Coran'], ['dhikr', 'Dhikr'], ['dua', 'Invocations']]; }
+    else if (v === 'kd') { rows = s.kd?.prospects || []; cols = KD_COLS; } else { rows = s.trading?.trades || []; cols = TR_COLS; }
+    await downloadText(`60days-${v}-${dateKey()}.csv`, toCSV(rows, cols)); toast(`${rows.length} ligne(s) exportée(s)`, 'good'); return false;
+  },
   'set-profile'() {
     const s = store.get();
     const p = sheet(`<h3>Profil</h3>${profileForm(s.profile, { submitLabel: 'Recalculer et enregistrer', editing: true })}`);

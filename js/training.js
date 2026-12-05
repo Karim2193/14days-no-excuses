@@ -1,4 +1,5 @@
-// Programme sportif 14 jours : musculation (salle), cardio, marche, récupération.
+// Programme sportif. Profil « v60 » : programme 60 DAYS (program60.js). Sinon : programme historique de 14 jours (archives).
+import { programDay60 } from './program60.js';
 const E = (name, sets, reps, rest, cue, o = {}) => ({ name, sets, reps, rest, cue, load: true, ...o });
 
 const SESSIONS = {
@@ -80,6 +81,7 @@ const PATTERNS = {
 };
 
 export function programDay(profile, dayIndex) {
+  if (profile?.program === 'v60') return programDay60(dayIndex);
   const n = Math.max(3, Math.min(6, Number(profile.sessions) || 4));
   const pat = PATTERNS[n];
   const code = pat[(dayIndex - 1) % 7];

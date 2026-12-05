@@ -10,8 +10,10 @@ import { BRAND } from '../brand.js';
 import { deviationReply } from '../coach.js';
 import { nowHHMM } from '../tracking.js';
 import { lookupBarcode, searchOFF, scanBarcode } from '../off.js';
+import { SHOP_CATS, SHOP_CAT_LABEL, buildWeekList, listTotal, setQty, newItem, fmtQty } from '../shop.js';
+import { toCSV, downloadText } from '../csv.js';
 
-export const state = { tab: 'jour', date: null, planDay: null, week: 1, prepFrom: null, prepN: 3 };
+export const state = { tab: 'jour', date: null, planDay: null, week: 1, prepFrom: null, prepN: 3, listId: null };
 
 const entryFrom = (food, g, meal, at = null) => {
   const per = { k: food.k, p: food.p, c: food.c, f: food.f, fi: food.fi || 0 };
@@ -35,15 +37,67 @@ export function render() {
   const ci = Math.min(challengeDays(s), Math.max(1, challengeIndex(s, today)));
   if (!state.planDay) state.planDay = ci;
   syncExtra();
-  const tabs = seg('nut-tab', [['jour', 'Journal'], ['plan', 'Programme'], ['courses', 'Courses'], ['prep', 'Batch'], ['recettes', 'Recettes']], state.tab);
+  const v60 = s.profile?.program === 'v60';
+  if (v60 && state.tab === 'recettes') state.tab = 'jour'; // 60 DAYS : pas de bibliothèque de recettes
+  const tabs = seg('nut-tab', v60 ? [['jour', 'Journal'], ['plan', 'Plan repas'], ['courses', 'Courses'], ['prep', 'Batch']] : [['jour', 'Journal'], ['plan', 'Programme'], ['courses', 'Courses'], ['prep', 'Batch'], ['recettes', 'Recettes']], state.tab);
   let body = '';
+  const banner = v60 && s.targets?.provisional ? `<p class="note warn" id="nut-prov">Objectifs <b>provisoires</b> : saisis ton poids de départ réel, ta taille, ton âge et ton activité pour les calculer. <button class="link" data-act="nut-confirm">Compléter mon profil</button></p>` : '';
   if (state.tab === 'jour') body = renderLog(s);
   else if (state.tab === 'plan') body = renderPlan(s);
-  else if (state.tab === 'courses') body = renderShopping(s);
+  else if (state.tab === 'courses') body = v60 ? renderShop60(s) : renderShopping(s);
   else if (state.tab === 'prep') body = renderPrep(s);
   else body = renderRecipes(s);
-  return `<header class="topbar"><div class="title">Nutrition</div></header>${tabs}${body}`;
+  return `<header class="topbar"><div class="title">Nutrition</div></header>${banner}${tabs}${body}`;
 }
+
+
+// ——— 60 DAYS : liste de courses hebdomadaire modifiable, avec historique ———
+function renderShop60(s) {
+  const N = challengeDays(s); const nW = weekCount(N); if (state.week > nW) state.week = 1; const w = state.week;
+  const lists = (s.shopLists || []).filter((l) => l.week === w).sort((a, b) => b.createdAt - a.createdAt);
+  const L = lists.find((l) => l.id === state.listId) || lists.find((l) => !l.archived) || null;
+  const weekTabs = seg('shop-week', Array.from({ length: nW }, (_, x) => [String(x + 1), `S${x + 1}`]), String(w));
+  if (!L) return `${weekTabs}<section class="card" id="shop60"><h3>Semaine ${w}</h3><p class="small muted">Du ${fmtDate(addDays(s.profile.startDate, (w - 1) * 7), false)} au ${fmtDate(addDays(s.profile.startDate, Math.min(N, w * 7) - 1), false)}. La liste est calculée sur les 7 jours du plan repas (halal, sans avoine, riz en portions modérées).</p>
+    <form class="row gap-s" data-submit="sl-gen"><label class="grow">Budget (€, facultatif)<input name="budget" type="number" min="0" step="5" placeholder="ex. 70"></label><button class="btn primary">Générer la liste</button></form></section>`;
+  const total = listTotal(L); const done = L.items.filter((i) => i.checked).length;
+  const over = L.budget && total > L.budget;
+  const old = lists.filter((l) => l.id !== L.id);
+  return `${weekTabs}<section class="card" id="shop60"><div class="row between"><div><b>Semaine ${w}</b><div class="small muted">${fmtDate(L.from, false)} → ${fmtDate(L.to, false)} · ${L.items.length} produits · ${done} coché(s)</div></div>
+      <div class="right"><b class="${over ? 'red' : ''}">≈ ${total.toFixed(2).replace('.', ',')} €</b>${L.budget ? `<div class="small muted">budget ${L.budget} €</div>` : ''}</div></div>
+    ${over ? `<p class="note warn">Estimation au-dessus du budget de ${(total - L.budget).toFixed(2).replace('.', ',')} €. Pistes : œufs, poulet entier, légumes surgelés, lentilles et pois chiches.</p>` : ''}
+    <form class="row gap-s" data-submit="sl-budget"><input name="budget" type="number" min="0" step="5" value="${L.budget ?? ''}" placeholder="Budget €" aria-label="Budget"><button class="btn ghost sm">Budget</button></form>
+    ${L.archived ? '<p class="note">Ancienne liste (historique, lecture seule).</p>' : ''}</section>
+  ${SHOP_CATS.map(([c, lab]) => { const items = L.items.filter((i) => i.cat === c); return `<section class="card"><h3>${esc(lab)}</h3>${items.length ? `<ul class="shop sl">${items.map((i) => `<li class="${i.checked ? 'done' : ''}">
+      <label class="row gap-s grow"><input type="checkbox" data-chg="sl-check" data-id="${i.id}" ${i.checked ? 'checked' : ''} ${L.archived ? 'disabled' : ''}><span class="grow">${esc(i.name)}</span></label>
+      <input class="qty" type="number" min="0" step="${i.unit === 'g' ? 10 : 1}" value="${i.qty}" data-chg="sl-qty" data-id="${i.id}" ${L.archived ? 'disabled' : ''} aria-label="Quantité ${esc(i.name)}"><small>${i.unit === 'g' ? 'g' : esc(i.unit)}</small>
+      ${L.archived ? '' : `<button class="iconbtn sm" data-act="sl-del" data-id="${i.id}" aria-label="Retirer ${esc(i.name)}">${icon('x')}</button>`}</li>`).join('')}</ul>` : '<p class="small muted">Rien dans cette catégorie.</p>'}</section>`; }).join('')}
+  ${L.archived ? '' : `<section class="card form"><h3>Ajouter un produit</h3><form data-submit="sl-add"><div class="grid2"><label>Produit<input name="name" required maxlength="80"></label><label>Catégorie<select name="cat">${SHOP_CATS.map(([c, l]) => `<option value="${c}" ${c === 'other' ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label></div>
+    <div class="grid3"><label>Quantité<input name="qty" type="number" min="0" step="any" value="1"></label><label>Unité<input name="unit" value="pièce(s)"></label><label>Prix estimé (€)<input name="price" inputmode="decimal" value=""></label></div><button class="btn ghost block">Ajouter</button></form></section>`}
+  <div class="row gap-s wrap"><button class="btn ghost grow" data-act="sl-share">Partager / copier</button><button class="btn ghost grow" data-act="sl-csv">CSV</button>${L.archived ? '' : '<button class="btn ghost grow" data-act="sl-regen">Régénérer</button>'}</div>
+  ${old.length || L.archived ? `<section class="card"><h3>Historique de la semaine ${w}</h3><ul class="deadlines">${lists.map((l) => `<li><button data-act="sl-open" data-id="${l.id}"><span>${l.archived ? 'Ancienne liste' : 'Liste actuelle'} du ${fmtDate(new Date(l.createdAt).toISOString().slice(0, 10), false)}</span><b>${listTotal(l).toFixed(2).replace('.', ',')} €</b></button></li>`).join('')}</ul></section>` : ''}
+  <p class="fine">Quantités pour 7 jours (poids cru pour viandes et féculents). Prix = estimations indicatives. Les viandes sont à acheter halal.</p>`;
+}
+const curList = (s) => (s.shopLists || []).find((l) => l.id === state.listId && !l.archived) || (s.shopLists || []).filter((l) => l.week === state.week && !l.archived).sort((a, b) => b.createdAt - a.createdAt)[0];
+const slTxt = (L) => `Courses semaine ${L.week} — ${BRAND.short}\n` + SHOP_CATS.map(([c, lab]) => { const it = L.items.filter((i) => i.cat === c); return it.length ? `\n${lab}\n` + it.map((i) => `${i.checked ? '✓' : '-'} ${i.name} : ${fmtQty(i)}`).join('\n') : ''; }).join('') + `\n\nEstimation : ${listTotal(L).toFixed(2)} €`;
+export const shopActions = {
+  'sl-gen'(form) { const b = num(form.budget.value); store.update((s) => { s.shopLists = s.shopLists || []; const l = buildWeekList(s.plan, state.week, challengeDays(s), s.profile.startDate, b || null); s.shopLists.push(l); state.listId = l.id; }); toast('Liste générée', 'good'); },
+  'sl-budget'(form) { const b = num(form.budget.value); store.update((s) => { const L = curList(s); if (L) L.budget = b || null; }); },
+  'sl-check'(el) { store.update((s) => { const i = curList(s)?.items.find((x) => x.id === el.dataset.id); if (i) i.checked = el.checked; }); },
+  'sl-qty'(el) { store.update((s) => { const i = curList(s)?.items.find((x) => x.id === el.dataset.id); if (i) setQty(i, el.value); }); },
+  async 'sl-del'(el) { const s0 = store.get(); const it = curList(s0)?.items.find((x) => x.id === el.dataset.id); if (!it) return false;
+    if (!(await confirmSheet('Retirer ce produit ?', `${it.name} sera retiré de la liste de la semaine.`, 'Retirer', true))) return false;
+    store.update((s) => { const L = curList(s); L.items = L.items.filter((x) => x.id !== el.dataset.id); }); },
+  'sl-add'(form) { const n = form.name.value.trim(); if (!n) return false; store.update((s) => { curList(s)?.items.push(newItem(n, form.cat.value, num(form.qty.value), form.unit.value.trim(), num(form.price.value))); }); toast('Produit ajouté', 'good'); },
+  async 'sl-regen'() {
+    if (!(await confirmSheet('Régénérer la liste ?', 'La liste actuelle est conservée dans l\'historique, puis une nouvelle liste est calculée depuis le plan repas.', 'Régénérer'))) return false;
+    store.update((s) => { const L = curList(s); const b = L?.budget ?? null; if (L) L.archived = true; const n = buildWeekList(s.plan, state.week, challengeDays(s), s.profile.startDate, b); s.shopLists.push(n); state.listId = n.id; }); toast('Nouvelle liste générée (l\'ancienne est dans l\'historique)', 'good');
+  },
+  'sl-open'(el) { state.listId = el.dataset.id; },
+  async 'sl-share'() { const s = store.get(); const L = (s.shopLists || []).find((l) => l.id === state.listId) || curList(s); if (!L) return false; const txt = slTxt(L);
+    try { if (navigator.share) await navigator.share({ title: 'Liste de courses', text: txt }); else { await navigator.clipboard.writeText(txt); toast('Liste copiée', 'good'); } } catch {} return false; },
+  async 'sl-csv'() { const s = store.get(); const L = (s.shopLists || []).find((l) => l.id === state.listId) || curList(s); if (!L) return false;
+    await downloadText(`courses-semaine-${L.week}.csv`, toCSV(L.items, [[(i) => SHOP_CAT_LABEL[i.cat], 'Catégorie'], ['name', 'Produit'], ['qty', 'Quantité'], ['unit', 'Unité'], ['price', 'Prix estimé (€)'], [(i) => (i.checked ? 'oui' : 'non'), 'Acheté']])); return false; },
+};
 
 // ——— Journal alimentaire / calculateur ———
 function renderLog(s) {
@@ -365,7 +419,8 @@ export const actions = {
       store.update((st) => { st.plan[state.planDay][meal.key] = replaceInMeal(meal, role, b.dataset.id, st.targets, st.profile); }); closeSheet(); toast('Remplacé, macros équilibrées', 'good'); });
     return false;
   },
-  'shop-week'(el) { state.week = Number(el.dataset.v); },
+  'shop-week'(el) { state.week = Number(el.dataset.v); state.listId = null; },
+  'nut-confirm'() { import('./sport.js').then((m) => { m.state.tab = 'physique'; location.hash = '#sport'; }); return false; },
   'shop-check'(el) { store.update((s) => { (s.shopping[state.week] = s.shopping[state.week] || {})[el.dataset.id] = el.checked; }); },
   async 'shop-share'() {
     const s = store.get(); const w = state.week; const [a, b] = weekRange(w, challengeDays(s)); const sl = shoppingList(s.plan, a, b);
@@ -397,3 +452,4 @@ export function eatPlan(dn, mealKey, k) {
   store.update(() => { const d = store.day(k); for (const it of meal.items) { const f = getFood(it.id); if (f) d.foods.push(entryFrom(f, it.g, mealKey, k === dateKey() ? nowHHMM() : null)); } });
   toast(`${MEAL_LABEL[mealKey]} ajouté au journal`, 'good');
 }
+Object.assign(actions, shopActions);
