@@ -2,7 +2,7 @@
 // Sauvegarde automatique (debounce) + sauvegarde forcée à la mise en arrière-plan.
 import { dateKey } from './util.js';
 import { BRAND } from './brand.js';
-import { DEFAULT_DAYS } from './cycle.js';
+import { NEW_CYCLE_DAYS } from './cycle.js';
 
 const DB_NAME = 'ndne';
 const DB_VERSION = 1;
@@ -34,7 +34,7 @@ export const DEFAULT_REMINDERS = [
 export function freshState() {
   return {
     schema: SCHEMA, createdAt: Date.now(), profile: null, targets: null, plan: {}, days: {},
-    challengeDays: DEFAULT_DAYS, cycleLabel: null, cycles: [],
+    challengeDays: NEW_CYCLE_DAYS, cycleLabel: null, cycles: [], rebuildApplied: 'nouveau-profil',
     customFoods: [], recipes: [], recent: [], offCache: {}, shopping: {}, chat: [],
     settings: { reminders: DEFAULT_REMINDERS.map((r) => ({ ...r })), notif: false, apiKey: '', apiModel: 'claude-haiku-5-5', lastFired: {}, theme: 'dark' },
   };
@@ -73,6 +73,7 @@ export function migrate(s) {
   // v2 : toute donnée antérieure appartient à un cycle de 14 jours.
   if (s.challengeDays == null) s.challengeDays = 14;
   if (!Array.isArray(s.cycles)) s.cycles = [];
+  if (s.rebuildApplied === undefined) s.rebuildApplied = null; // passage à 60 jours encore à faire (voir rebuild.js)
   for (const k of Object.keys(base)) if (s[k] === undefined) s[k] = base[k];
   for (const k of Object.keys(base.settings)) if (s.settings[k] === undefined) s.settings[k] = base.settings[k];
   const ids = new Set(s.settings.reminders.map((r) => r.id));

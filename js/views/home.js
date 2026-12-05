@@ -5,6 +5,7 @@ import { icon, sheet, closeSheet, toast } from '../ui.js';
 import * as store from '../store.js';
 import { dayScore, stats, weightSeries, currentWeight, trendWeight, challengeIndex, activityMinutes, sportKcal, workoutProgress, SUCCESS, challengeDays } from '../score.js';
 import { BRAND } from '../brand.js';
+import { milestones } from '../milestones.js';
 import { analyze } from '../coach.js';
 import { isTrainingType, TYPE_LABEL } from '../training.js';
 import { waterTarget } from '../nutrition.js';
@@ -30,6 +31,8 @@ export function render(ctx) {
   const N = challengeDays(s);
   const daysLeft = Math.max(0, N - i);
   const endKey = addDays(p.startDate, N - 1);
+  const ms = milestones(s, k); const msDays = new Set(ms.map((m) => m.day));
+  const nm = ms.find((m) => m.status === 'today' || m.status === 'next');
   const verdict = sc.total >= SUCCESS ? ['good', 'Journée réussie'] : sc.total >= 50 ? ['mid', 'En cours, pas encore gagnée'] : ['bad', 'Journée en danger'];
   const losses = sc.parts.filter((x) => x.pts < x.max).sort((a, b) => (b.max - b.pts) - (a.max - a.pts));
   const ws = weightSeries(s).filter((x) => x.i >= 1 && x.i <= N);
@@ -40,7 +43,7 @@ export function render(ctx) {
   const dots = Array.from({ length: N }, (_, x) => {
     const row = st.rows.find((r) => r.i === x + 1);
     const cls = !row ? 'future' : row.isToday ? (row.total >= SUCCESS ? 'ok today' : 'today') : row.total >= SUCCESS ? 'ok' : row.total >= 50 ? 'mid' : 'ko';
-    return `<button class="rdot ${cls}" data-act="goto-journal" data-k="${addDays(p.startDate, x)}" aria-label="Jour ${x + 1}${row ? ' : ' + row.total + '/100' : ''}"><span>${x + 1}</span></button>`;
+    return `<button class="rdot ${cls}${msDays.has(x + 1) ? ' ms' : ''}" data-act="goto-journal" data-k="${addDays(p.startDate, x)}" aria-label="Jour ${x + 1}${row ? ' : ' + row.total + '/100' : ''}"><span>${x + 1}</span></button>`;
   }).join('');
 
   const header = i < 1
@@ -49,8 +52,8 @@ export function render(ctx) {
       ? `<div class="hero"><div class="eyebrow">Challenge terminé</div><h1>${N}/${N}</h1><button class="btn primary" data-act="nav" data-v="report">Voir mon bilan final</button></div>`
       : `<div class="hero"><div class="eyebrow">${fmtDate(k)} · ${daysLeft === 0 ? 'dernier jour' : daysLeft + ' jour' + (daysLeft > 1 ? 's' : '') + ' restant' + (daysLeft > 1 ? 's' : '')}</div>
          <h1>JOUR ${i}<span>/${N}</span></h1>
-         <div class="hero-bar"><div style="width:${(i / N) * 100}%"></div></div>
-         <div class="muted small">Fin le ${fmtDate(endKey)}</div></div>`;
+         <div class="hero-bar ms-bar"><div style="width:${(i / N) * 100}%"></div>${ms.filter((m) => m.day < N).map((m) => `<i class="${m.status}" style="left:${(m.day / N) * 100}%"></i>`).join('')}</div>
+         <div class="muted small">${nm ? (nm.status === 'today' ? `<b class="green">Jalon J${nm.day} aujourd'hui : ${esc(nm.name)}</b>` : `Prochain jalon : <b>J${nm.day} · ${esc(nm.name)}</b> dans ${nm.daysLeft} j`) + ' · ' : ''}Fin le ${fmtDate(endKey)}</div></div>`;
 
   return `
   <header class="topbar"><div class="brand">${BRAND.html}</div>
@@ -83,6 +86,10 @@ export function render(ctx) {
     <div class="card-h"><h2>Contrôle du jour</h2><span class="pill ${n === 8 ? 'ok' : ''}">${n}/8</span></div>
     <div class="cl-mini">${cl.map((c) => `<span class="${c.done ? 'done' : ''}" title="${esc(c.label)}">${c.done ? icon('check') : ''}<small>${esc(c.label.split(' ')[0])}</small></span>`).join('')}</div>
     <div class="tap-hint">Ouvrir le suivi quotidien</div></section>`; })() : ''}
+
+  ${ms.length ? `<section class="card jalons" data-act="nav" data-v="report"><div class="card-h"><h2>Jalons</h2><span class="small muted">${ms.length} phases de 15 jours</span></div>
+    <div class="ms-row">${ms.map((m) => `<div class="mst ${m.status}"><b>J${m.day}</b><span>${esc(m.name)}</span><small>${m.status === 'done' ? (m.summary.avg != null ? m.summary.avg + '/100' : 'terminé') : m.status === 'today' ? 'aujourd\'hui' : fmtDate(m.key, false)}</small></div>`).join('')}</div>
+    <div class="tap-hint">Bilans de phase dans le Bilan</div></section>` : ''}
 
   <section class="card">
     <div class="card-h"><h2>Poids</h2><button class="link" data-act="nav" data-v="body">Corps & mensurations</button></div>
@@ -131,7 +138,7 @@ export function render(ctx) {
 
   <section class="card">
     <div class="card-h"><h2>Régularité</h2><span class="small muted">${st.regularity} % de journées réussies</span></div>
-    <div class="rdots">${dots}</div>
+    <div class="rdots" style="--cols:${N >= 30 && N % 15 === 0 ? 15 : 7}">${dots}</div>
     <div class="legend"><span class="lg ok"></span>réussie (≥ 70) <span class="lg mid"></span>moyenne <span class="lg ko"></span>ratée</div>
   </section>`;
 }

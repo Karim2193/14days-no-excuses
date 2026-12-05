@@ -35,7 +35,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Protéines 1,6–2,2 g/kg', s.targets.protein / 77 >= 1.6 && s.targets.protein / 77 <= 2.2);
   // Plan respecte allergies/dégoûts
   const planIds = Object.values(s.plan).flatMap((d) => Object.values(d).flatMap((m) => m.items.map((i) => i.id)));
-  ok('6. Plan 14 jours généré', Object.keys(s.plan).length === 14);
+  ok('6. Plan 60 jours généré (nouveau profil = 60 DAYS)', Object.keys(s.plan).length === 60 && s.challengeDays === 60);
   ok('Plan sans lactose ni saumon', !planIds.some((id) => ['skyr', 'fb0', 'grec', 'cottage', 'whey', 'saumon'].includes(id)), [...new Set(planIds)].join(','));
   const dayK = (d) => Object.values(d).reduce((a, m) => a + m.items.reduce((x, it) => x, 0), 0);
   // 4. Ajout d'aliment via le calculateur
@@ -89,7 +89,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   await page.fill('[data-chg=set-val][data-i="0"][data-si="0"][data-f=reps]', '8'); await page.press('[data-chg=set-val][data-i="0"][data-si="0"][data-f=reps]', 'Tab');
   for (let i = 0; i < nEx; i++) { await page.click(`[data-act=ex-done][data-i="${i}"]`); await page.waitForTimeout(120); }
   s = await S(page); d = s.days[today];
-  ok('7. Exercices cochés + charge/reps enregistrées', Object.values(d.workout.ex).filter((e) => e.done).length === nEx && d.workout.ex[0].sets[0].kg === 60 && d.workout.ex[0].sets[0].reps === 8);
+  ok('7. Exercices cochés + charge/reps enregistrées', Object.values(d.workout.ex).filter((e) => e.done).length === nEx && d.workout.ex[0].sets[0].kg === 60 && d.workout.ex[0].sets[0].reps === 8, JSON.stringify({ nEx, ex: d?.workout?.ex }).slice(0, 300));
   await page.click('[data-act=sp-tab][data-v=cardio]'); await page.fill('#cardio [name=min]', '20'); await page.click('#cardio button.btn.primary'); await page.waitForTimeout(300);
   s = await S(page); ok('Cardio enregistré avec estimation', s.days[today].cardio.length === 1 && s.days[today].cardio[0].kcal > 0);
   // 7b. Séance : chrono, cases par série, RPE, durée mesurée
@@ -108,7 +108,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   // 8. SUIVI QUOTIDIEN
   await page.click('[data-act=nav][data-v=suivi]'); await page.waitForSelector('#j-morning');
   ok('Onglet « Suivi » dans la navigation principale', (await page.textContent('#nav')).includes('Suivi'));
-  ok('Calendrier 14 jours affiché', (await page.$$('.cal14 .d14')).length === 14);
+  ok('Calendrier 60 jours affiché, 4 jalons marqués', (await page.$$('.cal14 .d14')).length === 60 && (await page.$$('.cal14 .d14.ms')).length === 4);
   await page.fill('#j-morning [data-f=weight]', '76.6'); await page.press('#j-morning [data-f=weight]', 'Tab');
   await page.fill('[data-chg=j-time][data-f=bedAt]', '23:30'); await page.press('[data-chg=j-time][data-f=bedAt]', 'Tab');
   await page.fill('[data-chg=j-time][data-f=wakeAt]', '07:00'); await page.press('[data-chg=j-time][data-f=wakeAt]', 'Tab');
@@ -147,7 +147,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   const R = await page.evaluate(() => import('./js/tracking.js').then((m) => { const s = window.__ndne.store.get(); const k = Object.keys(s.days).sort().pop(); return { R: m.eveningReport(s, k), txt: m.reportToText(m.eveningReport(s, k)), cl: m.checklist(s, k) }; }));
   const clDone = Object.fromEntries(R.cl.map((c) => [c.key, c.done]));
   ok('Tableau de contrôle : 8 objectifs vérifiés automatiquement', R.cl.length === 8 && clDone.weigh && clDone.water && clDone.train && clDone.steps && clDone.sleep && clDone.journal && !clDone.nutri, JSON.stringify(clDone));
-  ok('Bilan du soir : titre, chiffres et analyse', R.txt.startsWith('BILAN DU JOUR 1/14') && R.txt.includes('Poids : 76,6 kg (-0,4 kg depuis le départ)') && R.txt.includes('Priorité de demain') && R.R.missed.length > 0 && R.R.good.length > 0, R.txt.split('\n').slice(0, 3).join(' | '));
+  ok('Bilan du soir : titre, chiffres et analyse', R.txt.startsWith('BILAN DU JOUR 1/60') && R.txt.includes('Poids : 76,6 kg (-0,4 kg depuis le départ)') && R.txt.includes('Priorité de demain') && R.R.missed.length > 0 && R.R.good.length > 0, R.txt.split('\n').slice(0, 3).join(' | '));
   ok('Bilan : calories restantes et point faible', R.R.rest === R.R.target - R.R.kcal && R.R.weakest.includes('Nutrition'), R.R.weakest);
   ok('Bilan affiché dans le Suivi', (await page.textContent('#j-report')).includes('BILAN DU JOUR'));
   const ckTxt = await page.textContent('#j-check .pill'); ok('Contrôle affiché (x/8)', /\d\/8/.test(ckTxt), ckTxt);
@@ -247,7 +247,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   { const a = JSON.parse(daysBefore), b = s.days; const diffs = []; for (const k of Object.keys(a)) for (const f of Object.keys(a[k])) if (JSON.stringify(a[k][f]) !== JSON.stringify(b[k]?.[f])) diffs.push(k + '.' + f + ':' + JSON.stringify(a[k][f]).slice(0, 40) + '→' + JSON.stringify(b[k]?.[f]).slice(0, 40));
   ok('Historique conservé après correction (journal, repas, séances)', JSON.stringify(s.days) === daysBefore, diffs.join(' ; ')); }
   ok('Poids initial du challenge = 77 kg', s.days[s.profile.startDate].weight === 77);
-  ok('Programme 14 jours régénéré (aucune portion de l\'ancien profil)', Object.keys(s.plan).length === 14 && !Object.values(s.plan).some((d) => Object.values(d).some((m) => m.items.some((i) => i.g === 999))));
+  ok('Programme 60 jours régénéré (aucune portion de l\'ancien profil)', Object.keys(s.plan).length === 60 && !Object.values(s.plan).some((d) => Object.values(d).some((m) => m.items.some((i) => i.g === 999))));
   const ctxTxt = await page.evaluate(() => import('./js/coach.js').then((m) => m.contextSummary(window.__ndne.store.get())));
   ok('Coach : utilise 77 kg et 2170 kcal', ctxTxt.includes('départ 77 kg') && ctxTxt.includes('2170 kcal') && !ctxTxt.includes('86'), ctxTxt.split('\n')[0]);
   const rep = await page.evaluate(() => import('./js/views/report.js').then((m) => m.reportText(window.__ndne.store.get())));
@@ -262,7 +262,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   await page.evaluate(() => location.hash = '#suivi'); await page.waitForSelector('.cal14');
   const k1 = (await S(page)).profile.startDate;
   await page.click(`.cal14 [data-k="${k1}"]`); await page.waitForTimeout(300);
-  ok('Calendrier : jour passé ouvert (Jour 1/14)', (await page.textContent('.day-head')).includes('Jour 1/14'));
+  ok('Calendrier : jour passé ouvert (Jour 1/60)', (await page.textContent('.day-head')).includes('Jour 1/60'));
   await page.fill('#j-morning [data-f=weight]', '77.2'); await page.press('#j-morning [data-f=weight]', 'Tab');
   await page.click('[data-act=j-water][data-v="500"]'); await page.waitForTimeout(300);
   s = await S(page); ok('Jour passé modifiable (poids + eau enregistrés sur ce jour)', s.days[k1].weight === 77.2 && s.days[k1].water === 500 && s.days[k1].waterLog[0].t === null);
@@ -270,17 +270,45 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Statut du jour (partielle / complète / non renseignée)', ['partial', 'empty', 'complete'].includes(st1), st1);
   await page.evaluate(() => location.hash = '#nutrition'); await page.waitForSelector('.meal');
   await page.click('[data-act=copy-from][data-meal=b]').catch(() => {});
-  // Étape 0 (60 DAYS) : une donnée au format v1 est sauvegardée intégralement AVANT la migration v2, puis migrée sans perte.
-  await page.evaluate(async () => { const st = window.__ndne.store; st.update((x) => { x.schema = 1; delete x.challengeDays; delete x.cycles; }, { silent: true }); await st.saveNow(); });
-  const v1Days = JSON.stringify((await S(page)).days);
-  await page.reload(); await page.waitForSelector('#main .view'); await page.waitForTimeout(300);
+  // Étapes 0 + 1 (60 DAYS) : donnée réelle du cycle de 14 jours (format v1, départ le 26/11) → copie de sécurité,
+  // migration v2, puis bascule 60 jours (J1 = 05/12/2026), 14 premiers jours archivés et consultables, rien de perdu.
+  await page.evaluate(async () => { const st = window.__ndne.store; st.update((x) => { x.schema = 1; delete x.challengeDays; delete x.cycles; delete x.rebuildApplied; delete x.cycleLabel; x.profile.startDate = '2026-11-26'; x.profile.weight = 77; x.plan = Object.fromEntries(Object.entries(x.plan).slice(0, 14)); const E = st.emptyDay(); x.days['2026-11-28'] = { ...E, ...(x.days['2026-11-28'] || {}), weight: 76.8 }; x.days['2026-12-04'] = { ...E, ...(x.days['2026-12-04'] || {}), weight: 75.6 }; }, { silent: true }); await st.saveNow(); });
+  const v1 = await S(page); const v1Days = JSON.stringify(v1.days);
+  const lastW = Object.keys(v1.days).filter((k) => k <= '2026-12-05' && v1.days[k].weight != null).sort().map((k) => v1.days[k].weight).pop();
+  await page.reload(); await page.waitForSelector('#main .view'); await page.waitForTimeout(400);
   s = await S(page);
-  ok('Migration v2 : schéma 2, cycle de 14 jours, aucune archive', s.schema === 2 && s.challengeDays === 14 && Array.isArray(s.cycles) && s.cycles.length === 0);
-  ok('Migration v2 : journal intact', JSON.stringify(s.days) === v1Days);
-  const bk = await page.evaluate(async () => { const st = window.__ndne.store; const l = await st.listBackups(); const b = l.find((x) => x.reason === 'avant-migration-v1-vers-v2'); const full = b ? await st.readBackup(b.key) : null; return { n: l.length, days: full ? JSON.stringify(full.state.days) : null, schema: full?.state.schema }; });
-  ok('Copie de sécurité créée avant migration (données v1 complètes)', bk.days === v1Days && bk.schema === 1, `${bk.n} copie(s)`);
+  ok('Bascule 60 jours : J1 = 05/12/2026, 60 jours, plan de 60 jours', s.schema === 2 && s.challengeDays === 60 && s.profile.startDate === '2026-12-05' && Object.keys(s.plan).length === 60 && s.rebuildApplied === '2026-12-05');
+  ok('Bascule : 14 premiers jours archivés (26/11 → 04/12)', s.cycles.length === 1 && s.cycles[0].label === '14 DAYS — NO EXCUSES' && s.cycles[0].startDate === '2026-11-26' && s.cycles[0].endDate === '2026-12-04' && s.cycles[0].plannedDays === 14 && s.cycles[0].profile.weight === 77, JSON.stringify(s.cycles.map((c) => [c.label, c.startDate, c.endDate])));
+  ok('Bascule : journal intact (aucune journée modifiée ni supprimée)', JSON.stringify(s.days) === v1Days);
+  ok('Bascule : poids de départ = dernière pesée', s.profile.weight === lastW, `${s.profile.weight} / ${lastW}`);
+  const bk = await page.evaluate(async () => { const st = window.__ndne.store; const l = await st.listBackups(); const get = async (r) => { const b = l.find((x) => x.reason === r); return b ? (await st.readBackup(b.key)).state : null; }; const a = await get('avant-migration-v1-vers-v2'); const b = await get('avant-60-days'); return { a: a && JSON.stringify(a.days), as: a?.schema, b: b && JSON.stringify(b.days), bd: b?.challengeDays, n: l.length }; });
+  ok('Copies de sécurité : avant migration (v1) et avant bascule 60 jours, complètes', bk.a === v1Days && bk.as === 1 && bk.b === v1Days && bk.bd === 14, `${bk.n} copie(s)`);
+  ok('Message de bienvenue 60 DAYS affiché', (await page.textContent('#toasts')).includes('60 DAYS'));
+  // Identité et accueil
+  await page.evaluate(() => location.hash = '#home'); await page.waitForSelector('.score-card');
+  const home = await page.textContent('#main');
+  ok('Accueil : 60 DAYS — REBUILD YOURSELF, Jour x/60, jalons', home.includes('60 DAYS') && home.includes('REBUILD YOURSELF') && !home.includes('NO EXCUSES') && /JOUR \d+\/60/.test(home) && (await page.$$('.ms-row .mst')).length === 4 && (await page.$$('.rdots .rdot')).length === 60 && (await page.$$('.rdots .rdot.ms')).length === 4);
+  ok('Accueil : prochain jalon annoncé', /Prochain jalon : J15|Jalon J15 aujourd/.test(home));
+  ok('Titre et manifeste : 60 DAYS', (await page.title()) === '60 DAYS — REBUILD YOURSELF' && (await page.evaluate(() => fetch('manifest.webmanifest').then((r) => r.json()))).short_name === '60 DAYS');
+  // Suivi : calendrier 60 jours + archive consultable
   await page.evaluate(() => location.hash = '#suivi'); await page.waitForSelector('.cal14');
-  ok('Après migration : calendrier toujours sur 14 jours', (await page.$$('.cal14 .d14')).length === 14);
+  ok('Suivi : calendrier 60 jours, 4 jalons', (await page.$$('.cal14 .d14')).length === 60 && (await page.$$('.cal14 .d14.ms')).length === 4);
+  await page.click('.cyc-switch [data-v]:not([data-v=""])'); await page.waitForTimeout(300);
+  ok('Suivi : archive des 14 premiers jours (9 jours, du 26/11 au 04/12)', (await page.$$('.cal14 .d14')).length === 9 && (await page.textContent('#main')).includes('14 DAYS — NO EXCUSES'));
+  await page.click('.cal14 [data-k="2026-11-28"]'); await page.waitForTimeout(300);
+  const dh = await page.textContent('.day-head');
+  ok('Suivi : jour archivé ouvert (Archive · Jour 3/14, poids conservé)', dh.includes('Archive') && dh.includes('Jour 3/14') && (await page.inputValue('#j-morning [data-f=weight]')) === '76.8', dh.replace(/\s+/g, ' ').slice(0, 90));
+  await page.click('.cyc-switch [data-v=""]'); await page.waitForTimeout(300);
+  ok('Suivi : retour au calendrier 60 jours', (await page.$$('.cal14 .d14')).length === 60);
+  // Bilan : jalons + cycles précédents
+  await page.evaluate(() => location.hash = '#report'); await page.waitForSelector('.hero-report');
+  ok('Bilan : 4 jalons (phases de 15 jours) et cycles précédents', (await page.$$('#jalons .phase')).length === 4 && (await page.textContent('#main')).includes('Cycles précédents'));
+  await page.click('[data-act=report-cycle][data-v]:not([data-v=""])'); await page.waitForTimeout(300);
+  const ar = await page.textContent('#main');
+  ok('Bilan : archive 14 DAYS consultable (9/14 jours, poids initial 77 kg)', ar.includes('Archive') && ar.includes('9/14 jours') && ar.includes('77,0 kg') && !(await page.$('#jalons')));
+  await page.click('[data-act=report-cycle][data-v=""]'); await page.waitForTimeout(300);
+  ok('Bilan : retour au cycle en cours', !!(await page.$('#jalons')));
+  ok('Hors ligne : nouveaux modules en cache', await page.evaluate(async () => !!(await caches.match('./js/milestones.js')) && !!(await caches.match('./js/rebuild.js')) && !!(await caches.match('./js/cycle.js'))));
   ok('Aucune erreur JavaScript', errors.length === 0, errors.join(' | '));
   await ctx.close();
   fs.writeFileSync('/tmp/e2e-results.json', JSON.stringify(results, null, 1));

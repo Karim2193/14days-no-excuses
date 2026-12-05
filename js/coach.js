@@ -3,6 +3,7 @@
 import { dateKey, addDays, nowMinutes, hhmmToMin, r0, pick, norm } from './util.js';
 import { dayScore, stats, totals, challengeIndex, keyForIndex, workoutProgress, currentWeight, trendWeight, SUCCESS, inChallenge, challengeDays } from './score.js';
 import { BRAND } from './brand.js';
+import { milestoneAt, nextMilestone } from './milestones.js';
 import { isTrainingType, programDay } from './training.js';
 import { waterTarget } from './nutrition.js';
 
@@ -42,6 +43,8 @@ export const LINES = {
     'Jour {i}/{n}. Personne ne viendra le faire à ta place.',
     'Jour {i}/{n}. Tu connais le plan. Exécute.',
     'Jour {i}/{n}. La motivation, c\'est pour commencer. La discipline, c\'est pour finir.',
+    'Jour {i}/{n}. Tu ne reprends pas, tu te reconstruis. Une journée propre de plus.',
+    'Jour {i}/{n}. Pas de héros aujourd\'hui : le plan, exécuté jusqu\'au bout.',
   ],
 };
 
@@ -103,6 +106,10 @@ export function analyze(s, now = new Date()) {
   // Score et série
   if (sc.total >= SUCCESS && (!isTrain || wp.ratio >= 1 || d?.workout?.converted)) main = main || { tone: 'good', text: pick(st.streak >= 3 ? LINES.streak : LINES.dayDone, seed) };
   if (!main && st.streak >= 3) main = { tone: 'good', text: pick(LINES.streak, seed) };
+  // Jalons (J15, J30, J45, J60)
+  const ms = milestoneAt(s, i);
+  if (ms) main = main || { tone: 'info', text: `Jalon J${ms.day} : ${ms.name}. Aujourd'hui : pesée à jeun, tour de taille et photos. Ton bilan de phase t'attend dans Bilan.` };
+  else { const nm = nextMilestone(s, k); if (nm && nm.status === 'next' && nm.daysLeft <= 3) insights.push({ tone: 'info', text: `Jalon J${nm.day} (${nm.name}) dans ${nm.daysLeft} jour${nm.daysLeft > 1 ? 's' : ''}. ${nm.goal}` }); }
   if (!main) main = { tone: 'info', text: fill(pick(LINES.morning, seed), { i, n }) };
   // Tendances sur plusieurs jours
   for (const pt of patterns(s, now)) insights.push(pt);
@@ -238,6 +245,7 @@ export function contextSummary(s) {
   const p = s.profile; const T = s.targets;
   return [
     `Jour ${sc.index}/${challengeDays(s)}. Poids départ ${p.weight} kg, actuel ${currentWeight(s)} kg (moyenne 3 j ${trendWeight(s).toFixed(1)}), cible ${p.goalWeight} kg.`,
+    (() => { const nm = nextMilestone(s, k); return nm ? `Prochain jalon : J${nm.day} (${nm.name}) ${nm.status === 'today' ? 'aujourd\'hui' : `dans ${nm.daysLeft} j`}.` : 'Aucun jalon à venir.'; })(),
     `Objectifs : ${T.kcal} kcal, P ${T.protein} g, G ${T.carbs} g, L ${T.fat} g, eau ${T.water} ml.`,
     `Aujourd'hui : ${r0(sc.totals.kcal)} kcal, P ${r0(sc.totals.p)} g, eau ${s.days[k]?.water || 0} ml, pas ${s.days[k]?.steps || 0}, sommeil ${s.days[k]?.sleep ?? '?'} h.`,
     `Séance du jour : ${sc.prog?.title} (${sc.prog?.type}), avancement ${Math.round(workoutProgress(s.days[k], sc.prog).ratio * 100)} %.`,
@@ -275,7 +283,7 @@ export function localReply(s, text) {
   return `Je suis ton coach, pas ton ami. Pose-moi une question précise : « quoi manger ce soir », « bilan de ma journée », « je suis fatigué », « mon poids stagne », « dois-je modifier ma séance ». En attendant : ton score est à ${sc.total}/100.`;
 }
 
-export const SYSTEM_PROMPT = `Tu es le coach du challenge « ${BRAND.name} ». Personnalité : strict, exigeant, direct, provocateur, en français, tutoiement, phrases courtes.
+export const SYSTEM_PROMPT = `Tu es le coach du challenge « ${BRAND.name} », découpé en phases de 15 jours (jalons J15, J30, J45, J60). Personnalité : strict, exigeant, direct, provocateur, en français, tutoiement, phrases courtes.
 Règles absolues : tu peux taquiner et mettre la pression sur les ACTES (séances, repas, eau, pas, sommeil), mais tu n'humilies jamais sur le physique, la valeur personnelle ou la santé.
 Jamais de restriction extrême, de jeûne punitif, de déshydratation, de diurétiques ou de méthode dangereuse. Douleur, blessure, maladie : tu recommandes repos et avis médical. Détresse psychologique : tu arrêtes le coaching et orientes vers le 3114 (France) ou les urgences.
 Ne présente jamais une variation de poids rapide comme une perte de graisse certaine. Réponds en 120 mots maximum, avec des actions concrètes.`;

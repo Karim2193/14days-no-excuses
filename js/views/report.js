@@ -1,10 +1,18 @@
-// Bilan des 14 jours (provisoire avant la fin), avec graphiques, analyse et export.
+// Bilan du cycle (provisoire avant la fin) : graphiques, analyse, jalons, cycles archivés, export.
 import { dateKey, esc, fmtKg, r0, r1, fmtDate } from '../util.js';
 import { lineChart, barChart } from '../charts.js';
 import { icon, toast } from '../ui.js';
 import * as store from '../store.js';
 import { stats, weightSeries, measureSeries, totals, keyForIndex, challengeIndex, SUCCESS, challengeDays } from '../score.js';
 import { BRAND } from '../brand.js';
+import { archiveView } from '../cycle.js';
+import { milestones } from '../milestones.js';
+
+export const state = { cycleId: null }; // cycle archivé consulté (null = cycle en cours)
+function view() {
+  const base = store.get(); const entry = state.cycleId ? (base.cycles || []).find((c) => c.id === state.cycleId) : null;
+  return { base, entry, s: entry ? archiveView(base, entry) : base };
+}
 import { programDay } from '../training.js';
 
 export function compute(s) {
@@ -45,7 +53,7 @@ const RECO = {
 };
 
 export function render() {
-  const s = store.get(); const R = compute(s); const st = R.st; const T = s.targets; const N = R.N;
+  const { base, entry, s } = view(); const R = compute(s); const st = R.st; const T = s.targets; const N = R.N;
   const sorted = [...R.comp].sort((a, b) => b.pct - a.pct);
   const strengths = sorted.filter((c) => c.pct >= 75).slice(0, 3); const weak = sorted.filter((c) => c.pct < 70).reverse().slice(0, 3);
   const bars = st.rows.map((r) => ({ x: String(r.i), v: r.total, cls: r.total >= SUCCESS ? 'ok' : r.total >= 50 ? 'mid' : 'ko', tip: `J${r.i} : ${r.total}/100` }));
@@ -56,9 +64,9 @@ export function render() {
   if (R.protAvg != null && R.protAvg < T.protein * 0.85) errors.push(`Protéines insuffisantes en moyenne (${r0(R.protAvg)} g vs ${T.protein} g).`);
   const devs = st.rows.filter((r) => s.days[r.k]?.deviation).length; if (devs) errors.push(`${devs} journée(s) avec écart alimentaire.`);
   for (const w of weak) errors.push(`Point faible : ${LABELS[w.key]} (${w.pct} % des points).`);
-  return `<header class="topbar"><button class="iconbtn" data-act="nav" data-v="home" aria-label="Retour">${icon('back')}</button><div class="title">${R.final ? 'Bilan final' : 'Bilan provisoire'}</div><button class="iconbtn" data-act="report-share" aria-label="Exporter">${icon('copy')}</button></header>
+  return `<header class="topbar"><button class="iconbtn" data-act="nav" data-v="home" aria-label="Retour">${icon('back')}</button><div class="title">${entry ? 'Archive' : R.final ? 'Bilan final' : 'Bilan provisoire'}</div><button class="iconbtn" data-act="report-share" aria-label="Exporter">${icon('copy')}</button></header>
   <div class="report-page" id="report">
-  <section class="card hero-report"><div class="eyebrow">${R.final ? `${N} jours terminés` : `Jour ${Math.min(N, st.iToday)}/${N} · rapport complet à la fin du challenge`}</div><h1>${st.avgAll}<span>/100</span></h1><p class="muted">score moyen de discipline</p>
+  <section class="card hero-report"><div class="eyebrow">${entry ? `${esc(entry.label)} · ${fmtDate(entry.startDate, false)} → ${fmtDate(entry.endDate, false)} · ${entry.lastIndex}/${entry.plannedDays} jours` : R.final ? `${N} jours terminés` : `Jour ${Math.min(N, st.iToday)}/${N} · rapport complet à la fin du challenge`}</div><h1>${st.avgAll}<span>/100</span></h1><p class="muted">score moyen de discipline</p>
     <div class="grid3 kpis"><div><span>Journées réussies</span><b>${st.successes}</b><small>/ ${st.rows.length}</small></div><div><span>Séances faites</span><b>${st.sessionsDone}</b><small>/ ${st.sessionsPlanned} prévues</small></div><div><span>Régularité</span><b>${st.regularity} %</b></div></div></section>
   <section class="card"><h3>Poids</h3><div class="grid3 kpis"><div><span>Initial</span><b>${fmtKg(R.w0)}</b></div><div><span>Final</span><b>${fmtKg(R.w1)}</b></div><div><span>Différence</span><b class="${R.wDiff < 0 ? 'green' : ''}">${R.wDiff == null ? '—' : (R.wDiff > 0 ? '+' : '') + r1(R.wDiff).toString().replace('.', ',') + ' kg'}</b></div></div>
     ${lineChart(R.ws.map((x) => ({ x: x.i, y: x.w, label: `J${x.i} : ${x.w} kg` })), { xMax: N, target: s.profile.goalWeight, unit: ' kg', id: 'rw' })}
@@ -74,8 +82,31 @@ export function render() {
   <section class="card"><h3>Recommandations pour la suite</h3><ul class="insights">${(weak.length ? weak : sorted.slice(-2)).map((w) => `<li class="tone-info">${esc(RECO[w.key])}</li>`).join('')}
     <li class="tone-info">Pour continuer : relance un cycle de ${N} jours avec ton nouveau poids (Réglages → Profil). Les objectifs seront recalculés. Garde le même déficit modéré, pas plus.</li>
     <li class="tone-info">Coach : ${st.avgAll >= 80 ? 'tu as tenu. Maintenant, prouve que ce n\'était pas un coup de chance.' : st.avgAll >= 60 ? 'correct. Corrige tes deux points faibles et recommence.' : 'tu n\'as pas encore trouvé ton rythme. Recommence, plus simple, mais sans rien lâcher.'}</li></ul></section>
+  ${entry ? '<section class="card"><button class="btn ghost block" data-act="report-cycle" data-v="">Revenir au cycle en cours</button></section>' : jalonsHTML(base)}
+  ${cyclesHTML(base, entry)}
   </div>
   <div class="row gap-s wrap"><button class="btn primary grow" data-act="report-print">Exporter en PDF</button><button class="btn ghost grow" data-act="report-share">Partager le texte</button></div>`;
+}
+
+// Jalons : un bilan par phase de 15 jours, calculé sur les données réelles.
+function jalonsHTML(s) {
+  const ms = milestones(s);
+  if (!ms.length) return '';
+  const kg = (x) => (x == null ? '—' : (x > 0 ? '+' : '') + String(x).replace('.', ',') + ' kg');
+  const cm = (x) => (x == null ? '—' : (x > 0 ? '+' : '') + String(x).replace('.', ',') + ' cm');
+  return `<section class="card" id="jalons"><h3>Jalons</h3><ul class="phases">${ms.map((m) => `<li class="phase ${m.status}">
+    <div class="row between"><b>J${m.day} · ${esc(m.name)}</b><span class="pill ${m.status === 'done' ? 'ok' : ''}">${m.status === 'done' ? 'atteint' : m.status === 'today' ? 'aujourd\'hui' : m.status === 'next' ? `dans ${m.daysLeft} j` : 'à venir'}</span></div>
+    <small class="muted">Phase J${m.from}–J${m.to} · jalon le ${fmtDate(m.key)}</small>
+    ${m.started ? `<div class="grid4 kpis"><div><span>Score moy.</span><b>${m.summary.avg ?? '—'}</b></div><div><span>Réussies</span><b>${m.summary.successes}/${m.summary.days}</b></div><div><span>Séances</span><b>${m.summary.sessionsDone}/${m.summary.sessionsPlanned}</b></div><div><span>Poids</span><b>${kg(m.summary.weight.diff)}</b></div></div>
+    <p class="small muted">Tour de taille : ${cm(m.summary.waist.diff)} · ${esc(m.goal)}</p>` : `<p class="small muted">${esc(m.goal)}</p>`}</li>`).join('')}</ul>
+    <p class="fine">Le jour d'un jalon : pesée à jeun, tour de taille et photos (Suivi → Corps) pour comparer les phases.</p></section>`;
+}
+
+// Cycles archivés : consultables, jamais modifiés par le cycle en cours.
+function cyclesHTML(base, entry) {
+  const list = base.cycles || [];
+  if (!list.length) return '';
+  return `<section class="card"><h3>Cycles précédents</h3><ul class="hist">${list.map((c) => `<li><span><b>${esc(c.label)}</b><br><small class="muted">${fmtDate(c.startDate, false)} → ${fmtDate(c.endDate, false)} · ${c.lastIndex}/${c.plannedDays} jours · ${c.dayKeys.length} journée(s) enregistrée(s)</small></span>${entry?.id === c.id ? '<span class="pill">affiché</span>' : `<button class="btn sm ghost" data-act="report-cycle" data-v="${c.id}">Consulter</button>`}</li>`).join('')}</ul></section>`;
 }
 
 export function reportText(s) {
@@ -92,8 +123,9 @@ export function reportText(s) {
 
 export const actions = {
   'report-print'() { window.print(); return false; },
+  'report-cycle'(el) { state.cycleId = el.dataset.v || null; window.scrollTo(0, 0); },
   async 'report-share'() {
-    const txt = reportText(store.get());
+    const txt = reportText(view().s);
     try { if (navigator.share) await navigator.share({ title: `Mon bilan ${BRAND.short}`, text: txt }); else { await navigator.clipboard.writeText(txt); toast('Bilan copié', 'good'); } } catch {}
     return false;
   },

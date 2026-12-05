@@ -8,6 +8,7 @@ import { computeTargets } from './nutrition.js';
 import { generatePlan } from './meals.js';
 import { challengeIndex, challengeDays } from './score.js';
 import { BRAND } from './brand.js';
+import { needsRebuild, applyRebuild, REBUILD } from './rebuild.js';
 import * as home from './views/home.js';
 import * as nutrition from './views/nutrition.js';
 import * as sport from './views/sport.js';
@@ -154,10 +155,19 @@ async function boot() {
     }, { silent: true });
     await store.saveNow();
   }
+  // Passage au challenge de 60 jours (une seule fois) : copie de sécurité complète, puis archive du cycle de 14 jours.
+  let rebuilt = false;
+  if (needsRebuild(store.get())) {
+    await store.backupState('avant-60-days');
+    store.update((st) => { applyRebuild(st); }, { silent: true });
+    await store.saveNow();
+    rebuilt = true;
+  }
   route();
   store.subscribe(scheduleRender);
   render();
   document.getElementById('splash')?.remove();
+  if (rebuilt) toast(`${BRAND.name} : J1 le 5 déc., J60 le 2 févr. Tes 14 premiers jours sont archivés (Bilan → Cycles précédents).`, 'good');
   if (store.get().profile) notify.start(onReminders);
   store.subscribe(() => { if (store.get().profile && !boot.started) { boot.started = true; notify.start(onReminders); } });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

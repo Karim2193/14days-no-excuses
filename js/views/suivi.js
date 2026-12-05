@@ -1,5 +1,5 @@
 // SUIVI QUOTIDIEN : check-in du matin, eau, sommeil, activité, ressenti, contrôle des objectifs, bilan du soir,
-// calendrier des 14 jours. Toute journée passée est modifiable (state.date).
+// calendrier du cycle (60 jours, jalons) et des cycles archivés. Toute journée passée est modifiable (state.date).
 import { dateKey, addDays, esc, r0, r1, fmtDate, parseKey, pad, num, fmtKg, nowMinutes } from '../util.js';
 import { icon, toast, sheet, closeSheet } from '../ui.js';
 import * as store from '../store.js';
@@ -9,23 +9,30 @@ import { waterTarget } from '../nutrition.js';
 import { MEALS } from '../meals.js';
 import { addWater, removeWater, sleepFromTimes, distanceKm, checklist, dayStatus, eveningReport, reportToText, WATER_MAX_DAY, WATER_MAX_ADD, nowHHMM } from '../tracking.js';
 import { bar } from '../charts.js';
+import { contextFor, displayDays, archiveView } from '../cycle.js';
+import { milestoneAt } from '../milestones.js';
 
-export const state = { date: null };
+export const state = { date: null, cal: null }; // cal : id d'un cycle archivé affiché dans le calendrier
 const MOODS = [['top', 'Au top'], ['bien', 'Bien'], ['moyen', 'Moyen'], ['bof', 'Pas terrible'], ['mal', 'Mal']];
 const SIGN = (x) => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(1).replace('.', ',');
 
-function calendar14(s) {
+function calendar14(base) {
   const today = dateKey();
+  const entry = state.cal ? (base.cycles || []).find((c) => c.id === state.cal) : null;
+  const s = entry ? archiveView(base, entry) : base;
   const cells = [];
   for (let i = 1; i <= challengeDays(s); i++) {
+    const ms = entry ? null : milestoneAt(s, i);
     const k = keyForIndex(s, i); const st = dayStatus(s, k);
-    const cls = ['d14', st.status, st.recovery ? 'rec' : '', k === today ? 'today' : '', k === state.date ? 'sel' : ''].join(' ');
-    cells.push(`<button class="${cls}" data-act="j-date" data-k="${k}" ${k > today ? 'disabled' : ''} aria-label="Jour ${i} : ${st.label}${st.recovery ? ', récupération' : ''}">
+    const cls = ['d14', st.status, st.recovery ? 'rec' : '', ms ? 'ms' : '', k === today ? 'today' : '', k === state.date ? 'sel' : ''].join(' ');
+    cells.push(`<button class="${cls}" data-act="j-date" data-k="${k}" ${k > today ? 'disabled' : ''} aria-label="Jour ${i} : ${st.label}${st.recovery ? ', récupération' : ''}${ms ? ', jalon ' + ms.name : ''}">
       <small>J${i}</small><b>${parseKey(k).getDate()}</b><i>${st.status === 'future' ? '' : st.score != null ? st.score : ''}</i>${st.recovery ? '<em>R</em>' : ''}</button>`);
   }
-  return `<section class="card"><div class="card-h"><h3>Mes ${challengeDays(s)} jours</h3><button class="link" data-act="nav" data-v="stats">Statistiques</button></div>
+  const switcher = (base.cycles || []).length ? `<div class="cyc-switch"><button class="chip-s ${entry ? '' : 'on'}" data-act="j-cal" data-v="">${challengeDays(base)} jours (en cours)</button>${base.cycles.map((c) => `<button class="chip-s ${entry?.id === c.id ? 'on' : ''}" data-act="j-cal" data-v="${c.id}">Archive : ${esc(c.label)}</button>`).join('')}</div>` : '';
+  return `<section class="card"><div class="card-h"><h3>${entry ? `${esc(entry.label)} · ${fmtDate(entry.startDate, false)} → ${fmtDate(entry.endDate, false)}` : `Mes ${challengeDays(s)} jours`}</h3><button class="link" data-act="nav" data-v="stats">Statistiques</button></div>
+    ${switcher}
     <div class="cal14">${cells.join('')}</div>
-    <div class="legend"><span class="lg ok"></span>complète <span class="lg mid"></span>partielle <span class="lg ko"></span>non renseignée <span class="nw"><span class="lg rec">R</span> récupération</span></div>
+    <div class="legend"><span class="lg ok"></span>complète <span class="lg mid"></span>partielle <span class="lg ko"></span>non renseignée <span class="nw"><span class="lg rec">R</span> récupération</span>${entry ? '' : ' <span class="nw"><span class="lg msl">★</span> jalon</span>'}</div>
     <p class="fine">Touche un jour pour voir et corriger tout son historique.</p></section>`;
 }
 
@@ -36,18 +43,19 @@ export function render() {
   const s = store.get(); const today = dateKey();
   if (!state.date || state.date > today) state.date = today;
   const k = state.date; const d = s.days[k] || store.emptyDay();
-  const p = s.profile; const T = s.targets;
-  const sc = dayScore(s, k); const t = totals(d); const prog = sc.prog; const isT = prog && isTrainingType(prog.type);
+  const cs = contextFor(s, k); // jour d'un cycle archivé → lu avec le profil et le programme de ce cycle
+  const p = cs.profile; const T = cs.targets;
+  const sc = dayScore(cs, k); const t = totals(d); const prog = sc.prog; const isT = prog && isTrainingType(prog.type);
   const wt = waterTarget(T, isT);
   const field = (f, label, step = '1', ph = '', type = 'number') => `<label>${label}<input type="${type}" ${type === 'number' ? 'inputmode="decimal"' : ''} step="${step}" value="${d[f] ?? ''}" data-chg="j-field" data-f="${f}" placeholder="${ph}"></label>`;
   const startW = p.weight;
   const prevK = Object.keys(s.days).filter((x) => x < k && s.days[x].weight != null).sort().pop();
   const prevW = prevK ? s.days[prevK].weight : null;
-  const cl = checklist(s, k); const nDone = cl.filter((c) => c.done).length;
+  const cl = checklist(cs, k); const nDone = cl.filter((c) => c.done).length;
   const dist = distanceKm(s, d);
   const isPast = k < today;
   const evening = isPast || nowMinutes() >= 19 * 60;
-  const R = eveningReport(s, k);
+  const R = eveningReport(cs, k);
   const waterLog = d.waterLog || [];
   const wpct = Math.round(((d.water || 0) / wt) * 100);
   const mealsNoted = MEALS.filter((m) => d.foods.some((f) => f.meal === m.key)).length;
@@ -55,7 +63,7 @@ export function render() {
   return `<header class="topbar"><div class="title">Suivi</div><div class="row gap-s"><button class="iconbtn" data-act="nav" data-v="stats" aria-label="Statistiques">${icon('chart')}</button><button class="iconbtn" data-act="nav" data-v="body" aria-label="Corps">${icon('body')}</button></div></header>
   ${calendar14(s)}
 
-  <section class="card day-head"><div class="card-h"><div><h3>${k === today ? 'Aujourd\'hui' : fmtDate(k)}</h3><small class="muted">${inChallenge(s, sc.index) ? `Jour ${sc.index}/${challengeDays(s)} · ${prog ? esc(TYPE_LABEL[prog.type]) : ''}` : 'Hors challenge'}${isPast ? ' · modification d\'un jour passé' : ''}</small></div>
+  <section class="card day-head"><div class="card-h"><div><h3>${k === today ? 'Aujourd\'hui' : fmtDate(k)}</h3><small class="muted">${!cs.archived && milestoneAt(s, sc.index) ? `★ Jalon J${sc.index} · ${esc(milestoneAt(s, sc.index).name)} · ` : ''}${inChallenge(cs, sc.index) ? `${cs.archived ? `Archive ${esc(cs.archived.label)} · ` : ''}Jour ${sc.index}/${displayDays(cs)} · ${prog ? esc(TYPE_LABEL[prog.type]) : ''}` : 'Hors challenge'}${isPast ? ' · modification d\'un jour passé' : ''}</small></div>
     <button class="score-badge ${sc.total >= SUCCESS ? 'ok' : sc.total >= 50 ? 'mid' : 'ko'}" id="j-score" data-act="score-detail" data-k="${k}">${sc.total}<small>/100</small></button></div>
     ${isPast ? `<button class="btn ghost sm" data-act="j-date" data-k="${today}">Revenir à aujourd'hui</button>` : ''}
   </section>
@@ -112,7 +120,7 @@ export function render() {
     <p class="fine">Enregistrement automatique à chaque modification.</p>
   </section>
 
-  <section class="card report ${evening ? '' : 'early'}" id="j-report"><div class="card-h"><h3>BILAN DU JOUR ${inChallenge(s, R.i) ? R.i + '/' + challengeDays(s) : ''}</h3><button class="link" data-act="j-copy">Copier</button></div>
+  <section class="card report ${evening ? '' : 'early'}" id="j-report"><div class="card-h"><h3>BILAN DU JOUR ${inChallenge(cs, R.i) ? R.i + '/' + displayDays(cs) : ''}</h3><button class="link" data-act="j-copy">Copier</button></div>
     ${evening ? '' : '<p class="fine">Le bilan complet s\'affiche à partir de 19 h. Voici l\'état actuel :</p>'}
     <div class="rep-grid">
       <div><span>Poids</span><b>${R.weight != null ? fmtKg(R.weight) : '—'}</b><small>${R.fromStart != null ? SIGN(R.fromStart) + ' kg depuis le départ' : 'non pesé'}</small></div>
@@ -159,6 +167,7 @@ const LIMITS = { weight: [30, 300], steps: [0, 100000], sleep: [0, 16], wakeups:
 
 export const actions = {
   'j-date'(el) { state.date = el.dataset.k; window.scrollTo(0, 0); },
+  'j-cal'(el) { state.cal = el.dataset.v || null; },
   'j-field'(el) {
     const f = el.dataset.f; let v = num(el.value);
     const lim = LIMITS[f];

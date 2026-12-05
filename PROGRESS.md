@@ -15,7 +15,15 @@ Décisions (05/12/2026) : départ 05/12/2026 → 02/02/2027 (60 jours), historiq
   - copies de sécurité internes (IndexedDB `backup:*`) automatiques avant migration, import, réinitialisation ; les copies « avant-migration » ne sont jamais purgées
   - nom de l'app centralisé dans `js/brand.js`
   - tests : 50/50 unitaires, 86/86 e2e (test des allergies adapté à Playwright 1.65 : clic sur la pastille)
-- [ ] Étape 1 — Passage à 60 jours + nouvelle identité + archive consultable
+- [x] **Étape 1 — 60 DAYS — REBUILD YOURSELF** (v1.2.0)
+  - identité : nom, titre, manifeste (nom court « 60 DAYS »), écran de démarrage, icônes « 60 REBUILD » régénérées (`js/brand.js`)
+  - bascule automatique unique (`js/rebuild.js`) : copie de sécurité « avant-60-days », cycle de 14 jours archivé jusqu'au 04/12/2026, J1 = 05/12/2026, J60 = 02/02/2027, poids de départ = dernière pesée, objectifs + plan repas recalculés pour 60 jours, aucune journée modifiée
+  - calendrier complet 60 jours (Suivi), régularité 60 pastilles (4 lignes de 15), barre de progression avec repères de jalons
+  - jalons J15 Fondations, J30 Mi-parcours, J45 Accélération, J60 Rebuild (`js/milestones.js`) : accueil, calendrier (★), coach (message le jour J, annonce 3 jours avant), Bilan (bilan par phase : score, journées réussies, séances, poids, taille)
+  - archive consultable : Suivi (calendrier + jour archivé lu avec son propre profil/programme, « Jour x/14 ») et Bilan → Cycles précédents
+  - correctif : saisie charge/reps (Sport) sans re-rendu, la valeur « reps » n'est plus perdue et le clavier iOS reste ouvert
+  - tests : 72/72 unitaires, 99/99 e2e
+  - à noter : le programme sportif garde son cycle hebdomadaire actuel (mention « semaine 2 » après J7) jusqu'à l'étape 3
 - [ ] Étape 2 — Prières (Dijon, méthode configurable, manuel, hors ligne)
 - [ ] Étape 3 — Sport : cardio matin (course/marche rapide) + musculation soir, périodisation anti-surentraînement
 - [ ] Étape 4 — Nutrition 60 jours + courses hebdomadaires S1–S9, objectifs recalculés toutes les 2 semaines

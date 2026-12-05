@@ -2,6 +2,7 @@
 import { dateKey, addDays, hhmmToMin, r0, r1, pad } from './util.js';
 import { dayScore, challengeIndex, keyForIndex, totals, workoutProgress, SUCCESS, sportKcal, activityMinutes, inChallenge, challengeDays } from './score.js';
 import { isTrainingType, programDay, TYPE_LABEL } from './training.js';
+import { displayDays } from './cycle.js';
 import { waterTarget } from './nutrition.js';
 
 export const WATER_MAX_DAY = 5000;      // au-delà : avertissement (risque d'hyponatrémie, aucun bénéfice)
@@ -107,7 +108,7 @@ export function eveningReport(s, k) {
   const startW = p.weight; // poids de départ du profil
   const prevW = s.days[addDays(k, -1)]?.weight ?? null;
   return {
-    i: sc.index, n: challengeDays(s), k, score: sc.total, success: sc.total >= SUCCESS, weight: d.weight ?? null,
+    i: sc.index, n: displayDays(s), k, score: sc.total, success: sc.total >= SUCCESS, weight: d.weight ?? null,
     fromStart: d.weight != null ? r1(d.weight - startW) : null, fromPrev: d.weight != null && prevW != null ? r1(d.weight - prevW) : null,
     kcal: r0(t.kcal), target: T.kcal, rest: r0(T.kcal - t.kcal), p: r0(t.p), c: r0(t.c), f: r0(t.f), fi: r0(t.fi || 0), water: d.water || 0, waterTarget: wt,
     steps: d.steps || 0, km: distanceKm(s, d), training: isT ? (d.workout?.converted ? 'Converti en récupération' : wp.ratio >= 1 ? `Fait : ${prog.title}` : `${wp.done}/${wp.total} exercices`) : TYPE_LABEL[prog?.type] || '—',

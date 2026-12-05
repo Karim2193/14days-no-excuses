@@ -9,7 +9,7 @@ import { generatePlan } from '../meals.js';
 import { challengeIndex, challengeDays } from '../score.js';
 import { BRAND } from '../brand.js';
 
-export const APP_VERSION = '1.1.1';
+export const APP_VERSION = '1.2.0';
 
 export function render() {
   const s = store.get(); const T = s.targets;

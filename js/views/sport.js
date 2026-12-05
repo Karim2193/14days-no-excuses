@@ -189,6 +189,7 @@ export const actions = {
   'set-val'(el) {
     const { i, si, f } = el.dataset; const v = num(el.value); const k = wk();
     store.update(() => { const d = store.day(k); const e = (d.workout.ex[i] = d.workout.ex[i] || { sets: [] }); e.sets = e.sets || []; e.sets[si] = { ...(e.sets[si] || {}), [f]: v }; }, { silent: true });
+    return false; // pas de re-rendu pendant la saisie : sinon le champ suivant (reps) perd sa valeur et le clavier iOS se ferme
   },
   postpone() {
     let n = 0;

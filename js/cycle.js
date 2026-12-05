@@ -4,7 +4,8 @@
 // pour pouvoir le consulter plus tard sur sa propre plage de dates.
 import { addDays, diffDays, uid } from './util.js';
 
-export const DEFAULT_DAYS = 14;
+export const DEFAULT_DAYS = 14;      // durée des données antérieures aux cycles (v1)
+export const NEW_CYCLE_DAYS = 60;    // durée d'un nouveau challenge
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
 
 // Durée du cycle en cours.
@@ -53,6 +54,17 @@ export function startNewCycle(s, { startDate, days, label, archiveLabel } = {}) 
   s.shopping = {};
   return archived;
 }
+
+// Archive qui contient la date k (ou null).
+export const cycleFor = (s, k) => (s.cycles || []).find((c) => k >= c.startDate && k <= c.endDate) || null;
+// Contexte à utiliser pour lire la journée k : cycle en cours, ou archive si k est antérieur au départ.
+export function contextFor(s, k) {
+  if (!s.profile || k >= s.profile.startDate) return s;
+  const c = cycleFor(s, k);
+  return c ? archiveView(s, c) : s;
+}
+// Durée affichée (« Jour 3/14 » dans une archive arrêtée à J10).
+export const displayDays = (s) => s.archived?.plannedDays || challengeDays(s);
 
 // Contexte « comme si » pour lire une archive avec les fonctions existantes (score, stats…).
 // Les journées restent celles de l'état courant (même référence, lecture seule par convention).

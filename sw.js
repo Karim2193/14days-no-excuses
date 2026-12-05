@@ -1,9 +1,9 @@
 // Service worker : app 100 % hors ligne (cache des fichiers) + clic sur notification.
 // IMPORTANT : incrémenter VERSION à chaque déploiement. Les données (IndexedDB) ne sont jamais touchées.
-const VERSION = 'ndne-v1.1.1';
+const VERSION = 'ndne-v1.2.0';
 const ASSETS = [
   './', './index.html', './manifest.webmanifest', './css/app.css',
-  './js/app.js', './js/util.js', './js/brand.js', './js/cycle.js', './js/tracking.js', './js/foods.js', './js/nutrition.js', './js/meals.js', './js/training.js', './js/score.js',
+  './js/app.js', './js/util.js', './js/brand.js', './js/cycle.js', './js/milestones.js', './js/rebuild.js', './js/tracking.js', './js/foods.js', './js/nutrition.js', './js/meals.js', './js/training.js', './js/score.js',
   './js/coach.js', './js/store.js', './js/charts.js', './js/notify.js', './js/ui.js', './js/off.js',
   './js/views/home.js', './js/views/nutrition.js', './js/views/sport.js', './js/views/coach.js', './js/views/suivi.js', './js/views/stats.js',
   './js/views/body.js', './js/views/report.js', './js/views/settings.js', './js/views/onboarding.js',

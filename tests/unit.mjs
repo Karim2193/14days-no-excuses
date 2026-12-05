@@ -10,6 +10,11 @@ import { migrate } from '../js/store.js';
 import { challengeDays, archiveCurrentCycle, startNewCycle, archiveView } from '../js/cycle.js';
 import { stats, challengeIndex } from '../js/score.js';
 import { weekCount, weekRange } from '../js/meals.js';
+import { needsRebuild, applyRebuild, REBUILD } from '../js/rebuild.js';
+import { milestones, nextMilestone, milestoneAt } from '../js/milestones.js';
+import { contextFor, displayDays } from '../js/cycle.js';
+import { analyze } from '../js/coach.js';
+import { BRAND } from '../js/brand.js';
 
 let pass = 0, fail = 0;
 const t = (name, cond, info = '') => { if (cond) pass++; else fail++; console.log(`${cond ? 'PASS' : 'FAIL'} · ${name}${info ? ' · ' + info : ''}`); };
@@ -48,7 +53,7 @@ t('Programme : 8 séances sur 14 jours pour 4/sem.', types.filter(isTrainingType
 t('Programme : récupération chaque semaine', types.filter((x) => x === 'repos' || x === 'recup').length >= 4);
 t('Cardio : estimation positive', cardioKcal('tapis', 1, 30, 77) > 100);
 
-const s = freshState(); s.profile = P; s.targets = T; s.plan = plan;
+const s = freshState(); s.challengeDays = 14; s.profile = P; s.targets = T; s.plan = plan; // cycle de 14 jours (comportement historique)
 const key = '2026-11-28'; // J4 = récupération pour 4 séances/sem.
 s.days[key] = emptyDay();
 const rest = dayScore(s, key);
@@ -67,7 +72,7 @@ t('Contrôle : 8 objectifs, journée parfaite = 7 cochés sur 8 sans pas', (() =
 t('Statut d\'une journée complète', dayStatus(s, key, '2026-11-29').status === 'complete', dayStatus(s, key, '2026-11-29').status);
 const R = eveningReport(s, key);
 t('Bilan du soir : score, sections et priorité', R.score === 100 && R.i === 4 && R.good.length >= 4 && typeof R.priority === 'string' && reportToText(R).startsWith('BILAN DU JOUR 4/14'));
-const s2 = freshState(); s2.profile = P; s2.targets = T; s2.plan = plan;
+const s2 = freshState(); s2.challengeDays = 14; s2.profile = P; s2.targets = T; s2.plan = plan;
 for (const [k, kc] of [['2026-11-25', 1200], ['2026-11-26', 1250], ['2026-11-27', 1150]]) s2.days[k] = { ...emptyDay(), foods: [{ kcal: kc, p: 60, c: 100, f: 30 }], sleep: 5.5, water: 1000 };
 const pk = patterns(s2, new Date(2026, 10, 28, 12)).map((x) => x.key);
 t('Coach : repère sous-alimentation, protéines basses, sommeil court, eau', ['under', 'prot', 'sleep', 'water'].every((x) => pk.includes(x)), pk.join(','));
@@ -83,7 +88,7 @@ t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].en
   const m = migrate(v1);
   t('Migration v2 : ancienne donnée = cycle de 14 jours, archives vides', m.challengeDays === 14 && Array.isArray(m.cycles) && m.cycles.length === 0 && m.schema === 2);
   t('Migration v2 : aucune journée perdue', Object.keys(m.days).length === Object.keys(old.days).length);
-  t('Nouveau profil : durée par défaut 14 jours', challengeDays(freshState()) === 14);
+  t('Nouveau profil : 60 jours par défaut, sans bascule à refaire', challengeDays(freshState()) === 60 && !needsRebuild({ ...freshState(), profile: P }));
   // Cycle de 14 jours démarré le 25/11, nouveau cycle de 60 jours le 05/12.
   const c = migrate(JSON.parse(JSON.stringify(s)));
   for (const k of ['2026-11-25', '2026-11-30', '2026-12-04', '2026-12-05']) c.days[k] = { ...emptyDay(), weight: 76 };
@@ -108,6 +113,47 @@ t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].en
   t('Analyse d\'objectif sur 60 jours', goalAnalysis(P, T60).days === 60);
   const c14 = { ...c, challengeDays: 14 };
   t('Bilan du soir : « BILAN DU JOUR 4/60 » dans un cycle de 60 jours', reportToText(eveningReport({ ...c, days: { ...c.days, '2026-12-08': s.days[key] } }, '2026-12-08')).startsWith('BILAN DU JOUR 4/60') && challengeDays(c14) === 14);
+}
+// ——— Étape 1 : 60 DAYS — REBUILD YOURSELF ———
+{
+  t('Identité : 60 DAYS — REBUILD YOURSELF', BRAND.name === '60 DAYS — REBUILD YOURSELF' && BRAND.exportId === '14DAYS-NO-EXCUSES');
+  // Donnée réelle simulée : cycle de 14 jours commencé le 26/11 (v1), pesées les 26/11, 01/12 et 04/12.
+  const v1 = migrate({ ...JSON.parse(JSON.stringify(old)), schema: 1, challengeDays: undefined, cycles: undefined, rebuildApplied: undefined });
+  v1.profile = { ...P, startDate: '2026-11-26' }; v1.targets = computeTargets(v1.profile, 14); v1.plan = generatePlan(v1.targets, v1.profile, 14);
+  for (const [k, w] of [['2026-11-26', 77], ['2026-12-01', 76.1], ['2026-12-04', 75.6]]) v1.days[k] = { ...emptyDay(), weight: w, foods: [{ kcal: 2100, p: 150, c: 230, f: 60 }] };
+  const before = JSON.stringify(v1.days);
+  t('Bascule 60 jours nécessaire pour une donnée du cycle de 14 jours', needsRebuild(v1) && v1.challengeDays === 14);
+  const arch = applyRebuild(v1);
+  t('Bascule : J1 = 05/12/2026, J60 = 02/02/2027', v1.profile.startDate === '2026-12-05' && challengeDays(v1) === 60 && challengeIndex(v1, '2027-02-02') === 60);
+  t('Bascule : 14 premiers jours archivés (26/11 → 04/12, 9 jours sur 14)', arch.label === '14 DAYS — NO EXCUSES' && arch.startDate === '2026-11-26' && arch.endDate === '2026-12-04' && arch.lastIndex === 9 && arch.plannedDays === 14 && arch.profile.weight === 77);
+  t('Bascule : aucune journée modifiée ni supprimée', JSON.stringify(v1.days) === before);
+  t('Bascule : poids de départ = dernière pesée (75,6 kg), objectif conservé', v1.profile.weight === 75.6 && v1.profile.goalWeight === P.goalWeight);
+  t('Bascule : objectifs et plan recalculés pour 60 jours', v1.targets.days === 60 && Object.keys(v1.plan).length === 60 && v1.targets.kcal === computeTargets(v1.profile, 60).kcal);
+  t('Bascule : appliquée une seule fois', !needsRebuild(v1) && v1.rebuildApplied === REBUILD.startDate && v1.cycles.length === 1);
+  const again = migrate(JSON.parse(JSON.stringify(v1)));
+  t('Bascule : persistante après rechargement', !needsRebuild(again) && again.challengeDays === 60);
+  // Jour archivé : lu dans le contexte de son cycle
+  const cs = contextFor(v1, '2026-11-28');
+  t('Jour archivé : « Jour 3/14 » avec le profil du cycle archivé', cs.archived && challengeIndex(cs, '2026-11-28') === 3 && displayDays(cs) === 14 && cs.profile.weight === 77);
+  t('Jour du cycle en cours : contexte courant', contextFor(v1, '2026-12-06') === v1);
+  v1.days['2026-11-28'] = { ...emptyDay(), weight: 76.8 };
+  t('Bilan du soir d\'un jour archivé : « BILAN DU JOUR 3/14 »', reportToText(eveningReport(cs, '2026-11-28')).startsWith('BILAN DU JOUR 3/14'));
+  // Jalons
+  const m0 = milestones(v1, '2026-12-10');
+  t('Jalons : J15, J30, J45, J60 aux bonnes dates', m0.map((m) => `${m.day}:${m.key}`).join(',') === '15:2026-12-19,30:2027-01-03,45:2027-01-18,60:2027-02-02', m0.map((m) => m.key).join(','));
+  t('Jalons : statuts au J6 (prochain = J15)', m0.map((m) => m.status).join(',') === 'next,future,future,future' && m0[0].daysLeft === 9);
+  t('Jalons : phases de 15 jours', m0.map((m) => `${m.from}-${m.to}`).join(',') === '1-15,16-30,31-45,46-60');
+  for (const [k, w] of [['2026-12-05', 75.5], ['2026-12-12', 75.0], ['2026-12-19', 74.6], ['2026-12-25', 74.3]]) v1.days[k] = { ...emptyDay(), weight: w };
+  const m1 = milestones(v1, '2026-12-25');
+  t('Jalons au J21 : J15 atteint, J30 prochain', m1[0].status === 'done' && m1[1].status === 'next' && nextMilestone(v1, '2026-12-25').day === 30);
+  t('Bilan de phase J15 : poids 75,5 → 74,6 (−0,9 kg), 15 jours', m1[0].summary.weight.diff === -0.9 && m1[0].summary.days === 15, JSON.stringify(m1[0].summary.weight));
+  t('Bilan de phase J30 : part de la dernière pesée de la phase 1', m1[1].summary.weight.start === 74.6 && m1[1].summary.weight.diff === -0.3);
+  t('Jalon du jour détecté (J30)', milestoneAt(v1, 30)?.name === 'Mi-parcours' && milestoneAt(v1, 29) === null);
+  t('Archive de 14 jours : aucun jalon', milestones(contextFor(v1, '2026-11-28'), '2027-01-01').length === 0);
+  const a15 = analyze(v1, new Date(2026, 11, 19, 7, 0));
+  t('Coach : message de jalon le J15', /Jalon J15 : Fondations/.test(a15.main.text), a15.main.text);
+  const a13 = analyze(v1, new Date(2026, 11, 17, 7, 0));
+  t('Coach : annonce du jalon 2 jours avant', a13.insights.some((x) => /Jalon J15 \(Fondations\) dans 2 jours/.test(x.text)));
 }
 console.log(`\n${pass}/${pass + fail} tests unitaires réussis`);
 process.exit(fail ? 1 : 0);

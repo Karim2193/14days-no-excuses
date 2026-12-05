@@ -1,7 +1,7 @@
 {
-  "name": "14 DAYS — NO EXCUSES",
-  "short_name": "NO EXCUSES",
-  "description": "Coach personnel de sèche sur 14 jours : nutrition, sport, discipline.",
+  "name": "60 DAYS — REBUILD YOURSELF",
+  "short_name": "60 DAYS",
+  "description": "Coach personnel sur 60 jours : nutrition, sport, discipline, suivi quotidien.",
   "lang": "fr",
   "start_url": "./index.html#home",
   "scope": "./",
