@@ -112,7 +112,12 @@ export function nextPrayer(cfg, now = new Date()) {
 export function instantOf(key, hhmm, cfg) {
   const [y, m, d] = key.split('-').map(Number); const [h, mi] = hhmm.split(':').map(Number);
   let guess = Date.UTC(y, m - 1, d, h, mi);
-  for (let i = 0; i < 2; i++) { const shown = fmtTime(new Date(guess), cfg).split(':').map(Number); guess += ((h * 60 + mi) - (shown[0] * 60 + shown[1])) * 60000; }
+  for (let i = 0; i < 2; i++) {
+    const shown = fmtTime(new Date(guess), cfg).split(':').map(Number);
+    // Écart ramené dans ±12 h : sinon un affichage passé de l'autre côté de minuit décalerait d'un jour (ex. 22:00 en été).
+    const diff = (h * 60 + mi) - ((shown[0] % 24) * 60 + shown[1]);
+    guess += ((((diff + 720) % 1440) + 1440) % 1440 - 720) * 60000;
+  }
   return new Date(guess);
 }
 

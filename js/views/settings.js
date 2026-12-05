@@ -14,7 +14,7 @@ import { CSV_COLUMNS as TR_COLS } from '../trading.js';
 import { CARDIO_LABEL, paceOf, fmtPace } from '../program60.js';
 import { PRAYERS } from '../prayers.js';
 
-export const APP_VERSION = '2.0.1';
+export const APP_VERSION = '2.1.0';
 
 export function render() {
   const s = store.get(); const T = s.targets;
@@ -28,6 +28,8 @@ export function render() {
   <section class="card"><div class="card-h"><h3>${icon('bell')} Rappels</h3><span class="pill ${perm === 'granted' ? 'green' : ''}">${permLabel}</span></div>
     ${ios && !standalone ? '<p class="note">Pour recevoir des notifications sur iPhone, l\'app doit d\'abord être ajoutée à l\'écran d\'accueil (Safari → Partager → « Sur l\'écran d\'accueil »), puis ouverte depuis l\'icône.</p>' : ''}
     <div class="row gap-s wrap">${perm !== 'granted' && perm !== 'unsupported' ? '<button class="btn primary sm" data-act="notif-ask">Activer les notifications</button>' : ''}<button class="btn ghost sm" data-act="notif-test">Tester une notification</button></div>
+    <a class="btn primary block" href="#rappels" id="go-rappels">Notifications et rappels (push, prières, sport, calendrier)</a>
+    <h4>Autres rappels (app ouverte)</h4>
     <ul class="reminders">${s.settings.reminders.map((r, i) => `<li><label class="switch"><input type="checkbox" data-chg="rem-on" data-i="${i}" ${r.on ? 'checked' : ''}><span></span></label>
       <input type="time" value="${r.time}" data-chg="rem-time" data-i="${i}" aria-label="Heure ${esc(r.label)}"><div class="grow"><b>${esc(r.label)}</b><input type="text" value="${esc(r.text)}" data-chg="rem-text" data-i="${i}" aria-label="Texte du rappel"></div></li>`).join('')}</ul>
     <details class="limits"><summary>Ce qui fonctionne vraiment sur iPhone</summary>
@@ -113,13 +115,9 @@ export const actions = {
   'rem-time'(el) { if (!el.value) return false; store.update((s) => { s.settings.reminders[el.dataset.i].time = el.value; delete s.settings.lastFired[`${dateKey()}:${s.settings.reminders[el.dataset.i].id}`]; }, { silent: true }); toast('Horaire enregistré'); return false; },
   'rem-text'(el) { store.update((s) => { s.settings.reminders[el.dataset.i].text = el.value.trim() || s.settings.reminders[el.dataset.i].text; }, { silent: true }); return false; },
   async ics() {
-    const s = store.get(); const txt = notify.buildICS(s);
-    const file = new File([txt], '14days-rappels.ics', { type: 'text/calendar' });
-    try {
-      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: `Rappels ${BRAND.short}` }); return false; }
-    } catch (e) { if (e.name === 'AbortError') return false; }
-    const url = URL.createObjectURL(file); const a = document.createElement('a'); a.href = url; a.download = '14days-rappels.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
-    toast('Fichier calendrier généré', 'good'); return false;
+    const { calendarText, shareICS } = await import('./rappels.js');
+    const { text, count } = calendarText(store.get()); const r = await shareICS('60days-rappels.ics', text);
+    if (r !== 'abort') toast(`${count} événements exportés`, 'good'); return false;
   },
   'api-save'(form) { store.update((s) => { s.settings.apiKey = form.k.value.trim(); s.settings.apiModel = form.m.value.trim() || 'claude-haiku-5-5'; }); toast('Réglage du coach enregistré', 'good'); },
   'api-clear'() { store.update((s) => { s.settings.apiKey = ''; }); },

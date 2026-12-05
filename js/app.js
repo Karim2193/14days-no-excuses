@@ -1,6 +1,7 @@
 // Point d'entrée : chargement des données, navigation, délégation d'événements, rendu.
 import * as store from './store.js';
 import * as notify from './notify.js';
+import * as push from './push.js';
 import { dateKey, esc } from './util.js';
 import { icon, toast, sheet, closeSheet, sheetOpen } from './ui.js';
 import { bindTips, setChartDays } from './charts.js';
@@ -18,6 +19,7 @@ import * as kd from './views/kd.js';
 import * as trading from './views/trading.js';
 import * as business from './views/business.js';
 import * as bilans from './views/bilans.js';
+import * as rappels from './views/rappels.js';
 import * as plus from './views/plus.js';
 import { setProgram60 } from './program60.js';
 import { dayTimes, todayIn, instantOf } from './prayers.js';
@@ -31,7 +33,7 @@ import * as report from './views/report.js';
 import * as settings from './views/settings.js';
 import { profileForm, readProfileForm, resultsHTML } from './views/onboarding.js';
 
-const VIEWS = { home: dash, jour: home, discipline, nutrition, sport, prieres, journal: journalView, kd, trading, business, bilans, plus, suivi, coach, body, report, settings, stats: statsView };
+const VIEWS = { home: dash, jour: home, discipline, nutrition, sport, prieres, journal: journalView, kd, trading, business, bilans, rappels, plus, suivi, coach, body, report, settings, stats: statsView };
 const ALIAS = { today: 'jour' };
 const NAV = [['home', 'Accueil', 'home'], ['discipline', 'Discipline', 'target'], ['sport', 'Sport', 'sport'], ['nutrition', 'Nutrition', 'food'], ['plus', 'Plus', 'grid']];
 const IN_NAV = new Set(NAV.map((n) => n[0]));
@@ -179,20 +181,6 @@ document.addEventListener('input', (e) => {
 });
 window.addEventListener('hashchange', () => { if (sheetOpen()) closeSheet(); route(); render(); window.scrollTo(0, 0); });
 
-// Prières : notification à l'heure (app ouverte ou en arrière-plan récent).
-function checkPrayers() {
-  const s = store.get(); const cfg = s?.prayerSettings; if (!s?.profile || !cfg?.notify) return;
-  try {
-    const k = todayIn(cfg); const now = Date.now(); const { rows } = dayTimes(k, cfg);
-    for (const r of rows) {
-      const at = (r.manual ? instantOf(k, r.time, cfg) : r.date).getTime(); const id = `${k}:${r.id}`;
-      if (now >= at && now - at < 10 * 60000 && !cfg.lastFired?.[id]) {
-        store.update((st) => { st.prayerSettings.lastFired = { ...(st.prayerSettings.lastFired || {}), [id]: now }; }, { silent: true });
-        notify.show(`${r.label} · ${r.time}`, `C'est l'heure de ${r.label}.`, 'prayer-' + r.id); toast(`${r.label} · ${r.time}`, 'push');
-      }
-    }
-  } catch (e) { console.warn('prières', e); }
-}
 
 // Rappels déclenchés pendant que l'app est ouverte / rappels manqués à l'ouverture
 function onReminders(fired) {
@@ -237,7 +225,8 @@ async function boot() {
   try { const saved = bilans.autoSave(store.get()); if (saved.length) { await store.saveNow(); setTimeout(() => toast(`Bilan J${saved[saved.length - 1]} disponible dans Bilans.`, 'good'), 600); } } catch (e) { console.warn('bilans', e); }
   route();
   store.subscribe(scheduleRender);
-  setInterval(checkPrayers, 30000); setTimeout(checkPrayers, 3000);
+  // Les prières passent désormais par le centre de rappels (notify.js + Web Push) : plus de minuterie séparée.
+  push.startAutoSync();
   render();
   document.getElementById('splash')?.remove();
   if (rebuilt) toast(`${BRAND.name} : J1 le 5 déc., J60 le 2 févr. Tes 14 premiers jours sont archivés (Bilan → Cycles précédents).`, 'good');
@@ -256,4 +245,4 @@ async function boot() {
 boot.started = !!0;
 boot().catch((e) => { console.error(e); document.getElementById('main').innerHTML = `<p style="padding:24px">Erreur de démarrage : ${esc(e.message)}</p>`; });
 
-window.__ndne = { store, notify }; // pour les tests automatisés
+window.__ndne = { store, notify, push }; // pour les tests automatisés

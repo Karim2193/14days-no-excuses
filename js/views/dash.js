@@ -18,7 +18,7 @@ export const MODULES = [
   ['home', 'Tableau de bord', 'home'], ['discipline', 'Discipline', 'target'], ['sport', 'Sport', 'sport'], ['nutrition', 'Nutrition', 'food'],
   ['prieres', 'Prières', 'moon'], ['journal', 'Journal', 'book'], ['kd', 'KD Studio', 'briefcase'], ['trading', 'Trading', 'trend'],
   ['business', 'Business', 'bulb'], ['bilans', 'Bilans', 'star'], ['jour', 'Aujourd\'hui', 'sun'], ['suivi', 'Suivi quotidien', 'journal'],
-  ['body', 'Corps & photos', 'body'], ['stats', 'Statistiques', 'chart'], ['report', 'Bilan de phase', 'report'], ['coach', 'Coach', 'coach'], ['settings', 'Réglages & sauvegardes', 'settings'],
+  ['body', 'Corps & photos', 'body'], ['stats', 'Statistiques', 'chart'], ['report', 'Bilan de phase', 'report'], ['coach', 'Coach', 'coach'], ['rappels', 'Notifications et rappels', 'bell'], ['settings', 'Réglages & sauvegardes', 'settings'],
 ];
 const euro = (v) => `${Math.round(Number(v) || 0).toLocaleString('fr-FR')} €`;
 const usd = (v) => `${(Number(v) || 0) >= 0 ? '+' : ''}${Math.round(Number(v) || 0).toLocaleString('fr-FR')} $`;

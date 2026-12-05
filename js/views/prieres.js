@@ -68,9 +68,9 @@ function renderSettings(cfg) {
     <p class="small muted">Pour coller aux horaires de ta mosquée : +2 = deux minutes plus tard.</p></section>
   <section class="card form"><h3>Horaires d'aujourd'hui (modification manuelle)</h3><div class="grid5">${PRAYERS.map(([id, l]) => `<label>${esc(l)}<input type="time" value="${esc(ov[id] || (dt ? dt.rows.find((r) => r.id === id).time : ''))}" data-chg="pr-override" data-k="${today}" data-p="${id}"></label>`).join('')}</div>
     ${Object.keys(ov).length ? `<button class="btn ghost sm" data-act="pr-override-clear" data-k="${today}">Revenir au calcul automatique</button>` : ''}</section>
-  <section class="card"><h3>${icon('bell')} Notifications</h3><label class="row gap-s"><span class="switch"><input type="checkbox" data-chg="pr-notify" ${cfg.notify ? 'checked' : ''}><span></span></span><span>Me prévenir à l'heure de chaque prière</span></label>
-    <p class="small muted">Fonctionne quand l'app est ouverte ou en arrière-plan récent (limite iOS). Pour des alertes fiables app fermée : exporte les horaires dans le Calendrier.</p>
-    <button class="btn ghost block sm" data-act="pr-ics">Exporter les horaires des 60 jours (.ics)</button></section>`;
+  <section class="card" id="pr-notif"><h3>${icon('bell')} Notifications</h3><label class="row gap-s"><span class="switch"><input type="checkbox" data-chg="pr-notify" ${store.get().notifCenter?.prayers?.on !== false ? 'checked' : ''}><span></span></span><span>Me prévenir à l'heure de chaque prière</span></label>
+    <p class="small muted">Horaires recalculés chaque jour pour ${esc(cfg.city || 'Dijon')} (ou tes corrections manuelles). Choix des prières, avance, push app fermée : <a href="#rappels">Notifications et rappels</a>.</p>
+    <button class="btn ghost block sm" data-act="pr-ics">Exporter les horaires de prière (.ics)</button></section>`;
 }
 
 const upd = (fn) => store.update((s) => { s.prayerSettings = { ...freshPrayerSettings(), ...(s.prayerSettings || {}) }; fn(s.prayerSettings); });
@@ -88,13 +88,11 @@ export const actions = {
   'pr-offset'(el) { const v = Math.max(-60, Math.min(60, Number(el.value) || 0)); upd((p) => { p.offsets = { ...(p.offsets || {}), [el.dataset.p]: v }; }); },
   'pr-override'(el) { upd((p) => { p.overrides = p.overrides || {}; const o = (p.overrides[el.dataset.k] = p.overrides[el.dataset.k] || {}); if (el.value) o[el.dataset.p] = el.value; else delete o[el.dataset.p]; }); },
   'pr-override-clear'(el) { upd((p) => { delete p.overrides[el.dataset.k]; }); },
-  async 'pr-notify'(el) { if (el.checked && notify.permission() !== 'granted') { const r = await notify.requestPermission(); if (r !== 'granted') toast('Notifications non autorisées sur cet appareil', 'bad'); } upd((p) => { p.notify = el.checked; }); },
+  async 'pr-notify'(el) { if (el.checked && notify.permission() === 'default') { const r = await notify.requestPermission(); if (r !== 'granted') toast('Notifications non autorisées sur cet appareil', 'bad'); } store.update((st) => { st.notifCenter.prayers.on = el.checked; }); upd((p) => { p.notify = el.checked; }); },
   async 'pr-ics'() {
-    const s = store.get(); const cfg = s.prayerSettings; const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//60DAYS//Prieres//FR', 'CALSCALE:GREGORIAN'];
-    const z = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-    for (let i = 0; i < challengeDays(s); i++) { const k = addDays(s.profile.startDate, i); if (k < dateKey()) continue; const { rows } = dayTimes(k, cfg);
-      for (const r of rows) { const at = r.date; lines.push('BEGIN:VEVENT', `UID:pr-${k}-${r.id}@60days`, `DTSTAMP:${z(new Date())}`, `DTSTART:${z(at)}`, `DTEND:${z(new Date(at.getTime() + 15 * 60000))}`, `SUMMARY:${r.label}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${r.label}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT'); } }
-    lines.push('END:VCALENDAR');
-    const { downloadText } = await import('../csv.js'); await downloadText('60days-prieres.ics', lines.join('\r\n'), 'text/calendar'); return false;
+    const { calendarText, shareICS } = await import('./rappels.js');
+    const { text, count } = calendarText(store.get(), ['prayers']); const r = await shareICS('60days-prieres.ics', text);
+    if (r !== 'abort') toast(`${count} horaires de prière exportés`, 'good'); return false;
   },
+
 };

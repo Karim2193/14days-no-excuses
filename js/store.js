@@ -3,6 +3,7 @@
 import { dateKey } from './util.js';
 import { freshDiscipline } from './discipline.js';
 import { freshPrayerSettings } from './prayers.js';
+import { freshNotifCenter, mergeNotifCenter, replaceLegacyReminders } from './notifcenter.js';
 import { freshKD } from './crm.js';
 import { freshTrading } from './trading.js';
 import { BRAND } from './brand.js';
@@ -40,7 +41,7 @@ export function freshState() {
     challengeDays: NEW_CYCLE_DAYS, cycleLabel: null, cycles: [], rebuildApplied: 'nouveau-profil',
     customFoods: [], recipes: [], recent: [], offCache: {}, shopping: {}, chat: [],
     discipline: freshDiscipline(), prayerSettings: freshPrayerSettings(), kd: freshKD(), trading: freshTrading(), ideas: [],
-    reviews: {}, shopLists: [], program60: null,
+    reviews: {}, shopLists: [], program60: null, notifCenter: freshNotifCenter(),
     settings: { reminders: DEFAULT_REMINDERS.map((r) => ({ ...r })), notif: false, apiKey: '', apiModel: 'claude-haiku-5-5', lastFired: {}, theme: 'dark' },
   };
 }
@@ -84,6 +85,9 @@ export function migrate(s) {
   // v3 : nouveaux modules (ajout uniquement, rien n'est supprimé)
   if (s.discipline) { const D = freshDiscipline(); const have = new Set((s.discipline.tasks || []).map((t) => t.id)); s.discipline.tasks = [...(s.discipline.tasks || []), ...D.tasks.filter((t) => !have.has(t.id))]; s.discipline.weights = { ...D.weights, ...(s.discipline.weights || {}) }; if (!s.discipline.wakeTime) s.discipline.wakeTime = D.wakeTime; }
   if (s.prayerSettings) s.prayerSettings = { ...freshPrayerSettings(), ...s.prayerSettings, offsets: { ...freshPrayerSettings().offsets, ...(s.prayerSettings.offsets || {}) } };
+  // Centre de rappels (v2.1) : ajouté sans rien retirer ; les prières y reprennent le réglage existant.
+  s.notifCenter = s.notifCenter ? mergeNotifCenter(s.notifCenter) : freshNotifCenter();
+  if (s.profile && s.settings?.reminders) replaceLegacyReminders(s);
   if (s.kd) s.kd = { ...freshKD(), ...s.kd }; if (s.trading) s.trading = { ...freshTrading(), ...s.trading };
   for (const k of Object.keys(base)) if (s[k] === undefined) s[k] = base[k];
   for (const k of Object.keys(base.settings)) if (s.settings[k] === undefined) s.settings[k] = base.settings[k];

@@ -268,5 +268,106 @@ t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].en
   const csv = toCSV([{ a: 'x;y', b: 'dit "ok"' }], [['a', 'A'], ['b', 'B']]);
   t('CSV : séparateur ;, guillemets échappés, BOM UTF-8', csv === '﻿A;B\r\n"x;y";"dit ""ok"""');
 }
+// ——— Centre de notifications, calendrier, Web Push (v2.1) ———
+{
+  const R = await import('../js/reminders.js');
+  const { buildCalendar } = await import('../js/ics.js');
+  const WP = await import('../push-server/src/webpush.js');
+  const W = await import('../push-server/src/worker.js');
+  const { instantOf, dayTimes: dT, freshPrayerSettings: fPS } = await import('../js/prayers.js');
+  const base = (start = '2026-12-05') => ({ profile: { startDate: start, program: 'v60', weight: 77 }, challengeDays: 60, prayerSettings: fPS(), notifCenter: R.freshNotifCenter(), days: {}, settings: { reminders: [] } });
+  const s = base(); const wk = R.buildSchedule(s, { from: '2026-12-05', days: 7 });
+  const runs = wk.filter((i) => i.kind === 'cardio' && !i.title.startsWith('Marche')).length, walks = wk.filter((i) => i.kind === 'cardio' && i.title.startsWith('Marche')).length, mus = wk.filter((i) => i.kind === 'muscu').length;
+  t('Rappels : 3 courses, 2 marches rapides, 4 musculations par semaine', runs === 3 && walks === 2 && mus === 4, `${runs}/${walks}/${mus}`);
+  t('Rappels : aucun rappel sportif le jour de repos (J4) ni de récupération (J7)', !wk.some((i) => ['cardio', 'muscu'].includes(i.kind) && ['2026-12-08', '2026-12-11'].includes(i.key)));
+  const j1 = wk.filter((i) => i.key === '2026-12-05');
+  t('Rappels : cardio 06:30, musculation 20:00, bilan 22:00 (heure de Paris)', new Date(j1.find((i) => i.kind === 'cardio').at).toISOString() === '2026-12-05T05:30:00.000Z' && j1.find((i) => i.kind === 'muscu').local === '20:00' && new Date(j1.find((i) => i.kind === 'bilan').at).toISOString() === '2026-12-05T21:00:00.000Z');
+  t('Rappels : hydratation toutes les 2 h de 08:00 à 20:00 (7 rappels)', j1.filter((i) => i.kind === 'water').map((i) => i.local).join() === '08:00,10:00,12:00,14:00,16:00,18:00,20:00');
+  const dt = dT('2026-12-05', s.prayerSettings);
+  t('Rappels : prières = horaires calculés (Dijon), pas des heures fixes', j1.filter((i) => i.kind === 'prayers').map((i) => i.local).join() === dt.rows.map((r) => r.time).join() && j1.find((i) => i.id.endsWith('prayer-fajr')).at === dt.rows[0].date.getTime());
+  const sO = base(); sO.prayerSettings.overrides = { '2026-12-05': { maghrib: '17:00' } }; sO.notifCenter.prayers.before = 10;
+  const mg = R.dayReminders(sO, '2026-12-05').find((i) => i.id.endsWith('prayer-maghrib'));
+  t('Rappels : correction manuelle de prière + avance de 10 min', mg.local === '17:00' && mg.at === instantOf('2026-12-05', '17:00', sO.prayerSettings).getTime() - 600000 && mg.alarm === 10);
+  const sD = base(); sD.notifCenter.cardio.days[0] = false; // lundi
+  t('Rappels : jour décoché (lundi) → pas de cardio le lundi 07/12', !R.dayReminders(sD, '2026-12-07').some((i) => i.kind === 'cardio') && R.dayReminders(s, '2026-12-07').some((i) => i.kind === 'cardio'));
+  const sM = base(); sM.notifCenter.enabled = false;
+  t('Rappels : interrupteur général coupé → aucune notification, calendrier toujours exportable', R.buildSchedule(sM, { from: '2026-12-05', days: 3 }).length === 0 && R.calendarItems(sM, { from: '2026-12-05', days: 3 }).length > 0);
+  t('Rappels : après J60, plus de rappel sportif', !R.dayReminders(s, '2027-02-04').some((i) => ['cardio', 'muscu'].includes(i.kind)) && R.dayReminders(s, '2027-02-03').length > 0);
+  // Changements d'heure (Europe/Paris)
+  const sp = base('2027-03-22'); const a27 = R.dayReminders(sp, '2027-03-27'), a28 = R.dayReminders(sp, '2027-03-28');
+  const b24 = R.dayReminders(base('2026-10-19'), '2026-10-24'), b25 = R.dayReminders(base('2026-10-19'), '2026-10-25');
+  t('Heure d\'été (28/03/2027) : 22:00 reste 22:00 heure locale (20:00 UTC au lieu de 21:00)', new Date(a27.find((i) => i.kind === 'bilan').at).toISOString().endsWith('T21:00:00.000Z') && new Date(a28.find((i) => i.kind === 'bilan').at).toISOString().endsWith('T20:00:00.000Z'));
+  t('Heure d\'hiver (25/10/2026) : 22:00 reste 22:00 heure locale (21:00 UTC au lieu de 20:00)', new Date(b24.find((i) => i.kind === 'bilan').at).toISOString().endsWith('T20:00:00.000Z') && new Date(b25.find((i) => i.kind === 'bilan').at).toISOString().endsWith('T21:00:00.000Z'));
+  const f27 = a27.find((i) => i.id.endsWith('fajr')), f28 = a28.find((i) => i.id.endsWith('fajr'));
+  t('Heure d\'été : Fajr avance d\'environ 1 h en heure locale, instant réel cohérent', Math.abs((f28.at - f27.at) / 60000 - 24 * 60 + 2) < 6 && Number(f28.local.slice(0, 2)) === Number(f27.local.slice(0, 2)) + 1, `${f27.local} → ${f28.local}`);
+  const ioOK = ['2026-07-15', '2026-12-15', '2026-10-25', '2027-03-28'].every((k) => ['00:30', '06:30', '12:00', '20:00', '22:00', '23:30'].every((hh) => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Europe/Paris' }).format(instantOf(k, hh, { tz: 'Europe/Paris' })) === hh && new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(instantOf(k, hh, { tz: 'Europe/Paris' })) === k));
+  t('Conversion heure locale → instant : bon jour et bonne heure, été comme hiver (correctif 22:00 / 23:30)', ioOK);
+  // Calendrier
+  const items = R.calendarItems(s, { from: '2026-12-05', days: 60 });
+  const ics1 = buildCalendar(items, { now: Date.UTC(2026, 11, 5) }), ics2 = buildCalendar(items, { now: Date.UTC(2026, 11, 6) });
+  const lines = ics1.split('\r\n'); const uids = (x) => x.match(/^UID:.*$/gm);
+  t('ICS : fuseau Europe/Paris décrit (règles été/hiver)', ics1.includes('TZID:Europe/Paris') && ics1.includes('RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU') && ics1.includes('RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU') && ics1.includes('DTSTART;TZID=Europe/Paris:20261205T063000'));
+  t('ICS : un événement avec alerte par rappel (course, marche, muscu, prières, bilan ; pas l\'eau par défaut)', (ics1.match(/BEGIN:VEVENT/g) || []).length === items.length && (ics1.match(/BEGIN:VALARM/g) || []).length === items.length && !items.some((i) => i.kind === 'water') && ['cardio', 'muscu', 'prayers', 'bilan'].every((k) => items.some((i) => i.kind === k)), `${items.length} événements`);
+  t('ICS : identifiants stables (réimportation sans doublon), version croissante', uids(ics1).join() === uids(ics2).join() && new Set(uids(ics1)).size === items.length && Number(/SEQUENCE:(\d+)/.exec(ics2)[1]) > Number(/SEQUENCE:(\d+)/.exec(ics1)[1]));
+  t('ICS : lignes ≤ 75 octets, fins de ligne CRLF, texte échappé', lines.every((l) => new TextEncoder().encode(l).length <= 75) && !/[^\r]\n/.test(ics1) && buildCalendar([{ id: 'x', key: '2026-12-05', local: '08:00', tz: 'Europe/Paris', start: 0, title: 'a, b; c', body: 'l1\nl2' }]).includes('SUMMARY:a\\, b\; c'));
+  t('ICS : jours de repos respectés', !items.some((i) => ['cardio', 'muscu'].includes(i.kind) && i.key === '2026-12-08'));
+  const sB = base(); sB.notifCenter.prayers.before = 10;
+  t('ICS : alerte 10 min avant la prière', buildCalendar(R.calendarItems(sB, { from: '2026-12-05', days: 1 }).filter((i) => i.kind === 'prayers')).includes('TRIGGER:-PT10M'));
+  // Migration
+  const old = migrate(JSON.parse(JSON.stringify({ ...freshState(), profile: { startDate: '2026-12-05', program: 'v60', weight: 77 }, challengeDays: 60, schema: 3 })));
+  delete old.notifCenter; old.settings.reminders.forEach((r) => { r.on = true; }); old.days['2026-12-05'] = { ...emptyDay(), weight: 77, comment: 'garde' };
+  const m1 = migrate(JSON.parse(JSON.stringify(old)));
+  const on = (st, id) => st.settings.reminders.find((r) => r.id === id).on;
+  t('Migration : centre ajouté, doublons de l\'ancienne version désactivés, autres rappels et données intacts', m1.notifCenter && m1.notifCenter.cardio.time === '06:30' && !on(m1, 'sport') && !on(m1, 'eau2') && !on(m1, 'journal') && on(m1, 'pesee') && on(m1, 'diner') && m1.days['2026-12-05'].comment === 'garde' && m1.notifCenter.legacyReplaced.includes('sport'));
+  m1.settings.reminders.find((r) => r.id === 'sport').on = true; m1.notifCenter.cardio.time = '06:45';
+  const m2 = migrate(JSON.parse(JSON.stringify(m1)));
+  t('Migration : une seule fois (un rappel réactivé et un horaire modifié sont conservés)', on(m2, 'sport') && m2.notifCenter.cardio.time === '06:45' && m2.schema === SCHEMA);
+  // Web Push : chiffrement et VAPID
+  const vec = await WP.encrypt('When I grow up, I want to be a watermelon', 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', 'BTBZMqHH6r4Tts7J_aSIgg', { salt: 'DGv6ra1nlYgDCS1FRnbzlw', asKeys: { privateKey: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw', publicKey: 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8' } });
+  t('Web Push : chiffrement identique au vecteur officiel RFC 8291', WP.b64u(vec) === 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+  const keys = await WP.generateVapidKeys(); const now0 = Date.UTC(2026, 11, 5, 12);
+  const hdr = await WP.vapidHeader('https://web.push.apple.com/QX/abc', 'https://karim2193.github.io/14days-no-excuses/', keys, now0);
+  const [, jwt, kk] = /^vapid t=([^,]+), k=(.+)$/.exec(hdr); const [h64, c64, s64] = jwt.split('.'); const claims = JSON.parse(new TextDecoder().decode(WP.unb64u(c64)));
+  const pub = await crypto.subtle.importKey('raw', WP.unb64u(keys.publicKey), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  const okSig = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, WP.unb64u(s64), new TextEncoder().encode(`${h64}.${c64}`));
+  t('Web Push : jeton VAPID ES256 valide (audience Apple, expiration ≤ 24 h, sans e-mail)', okSig && kk === keys.publicKey && claims.aud === 'https://web.push.apple.com' && claims.exp - now0 / 1000 <= 86400 && !claims.sub.includes('@'));
+  t('Web Push : seuls les services push officiels sont acceptés', WP.validEndpoint('https://web.push.apple.com/x') && WP.validEndpoint('https://fcm.googleapis.com/fcm/send/x') && !WP.validEndpoint('https://evil.example/x') && !WP.validEndpoint('http://web.push.apple.com/x'));
+  // Serveur (Worker) avec stockage en mémoire et service push factice (contrôle des requêtes, pas une notification réelle)
+  const mem = new Map(); const env = { KV: { get: async (k) => mem.get(k) ?? null, put: async (k, v) => { mem.set(k, v); }, delete: async (k) => { mem.delete(k); } }, VAPID_PUBLIC_KEY: keys.publicKey, VAPID_PRIVATE_KEY: keys.privateKey, REGISTRATION_CODE: 'code-secret-123', ALLOWED_ORIGINS: 'https://karim2193.github.io', MAX_SUBSCRIPTIONS: '2' };
+  const ua = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']); const uaPub = WP.b64u(new Uint8Array(await crypto.subtle.exportKey('raw', ua.publicKey)));
+  const subOf = (n) => ({ endpoint: `https://web.push.apple.com/QX${n}abcdef`, keys: { p256dh: uaPub, auth: WP.b64u(crypto.getRandomValues(new Uint8Array(16))) } });
+  const sent = []; let pushStatus = 201; const fakePush = async (url, init) => { sent.push({ url, init }); return new Response('', { status: pushStatus }); };
+  const req = (path, { method = 'GET', body, token, origin = 'https://karim2193.github.io' } = {}) => W.handle(new Request('https://w.example' + path, { method, headers: { Origin: origin, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined }), env, fakePush);
+  const sched = R.buildSchedule(s, { from: '2026-12-05', days: 3 }).map(R.compactItem);
+  const h = await (await req('/health')).json();
+  t('Serveur : /health donne la clé publique, jamais la privée', h.publicKey === keys.publicKey && !JSON.stringify(h).includes(keys.privateKey));
+  const st = async (p) => (await p).status;
+  t('Serveur : origine non autorisée refusée (403), mauvais code refusé (401), adresse push inconnue refusée (400)',
+    (await st(req('/subscribe', { method: 'POST', origin: 'https://evil.example', body: { subscription: subOf(1), items: [], code: 'code-secret-123' } }))) === 403
+    && (await st(req('/subscribe', { method: 'POST', body: { subscription: subOf(1), items: [], code: 'faux' } }))) === 401
+    && (await st(req('/subscribe', { method: 'POST', body: { subscription: { ...subOf(1), endpoint: 'https://evil.example/x' }, items: [], code: 'code-secret-123' } }))) === 400);
+  const r1 = await req('/subscribe', { method: 'POST', body: { subscription: subOf(1), items: sched, tz: 'Europe/Paris', code: 'code-secret-123' } }); const j1r = await r1.json();
+  const stored = [...mem.values()].join('');
+  t('Serveur : inscription → jetons secrets, stockés uniquement hachés', r1.status === 201 && j1r.token && j1r.calToken && !stored.includes(j1r.token) && !stored.includes(j1r.calToken) && !stored.includes(keys.privateKey) && j1r.items === sched.length);
+  const tok = `${j1r.token}:${j1r.id}`;
+  t('Serveur : modification sans jeton ou avec un faux jeton refusée (401)', (await st(req('/schedule', { method: 'PUT', body: { items: [] } }))) === 401 && (await st(req('/schedule', { method: 'PUT', token: `${'x'.repeat(43)}:${j1r.id}`, body: { items: [] } }))) === 401);
+  t('Serveur : mise à jour du planning avec le bon jeton', (await st(req('/schedule', { method: 'PUT', token: tok, body: { items: sched } }))) === 200);
+  const card = sched.find((x) => x.k === 'cardio'); const minute = Math.ceil(card.t / 60000) * 60000;
+  sent.length = 0; await W.tick(minute - 60000, env, fakePush); const before = sent.length; await W.tick(minute, env, fakePush); const atMin = sent.length - before; await W.tick(minute + 60000, env, fakePush);
+  const sreq = sent[before];
+  t('Serveur : rappel envoyé une seule fois, dans sa minute (cardio 06:30)', before === 0 && atMin >= 1 && sent.length === before + atMin && sreq.url === subOf(1).endpoint);
+  t('Serveur : requête push conforme (aes128gcm, VAPID, TTL, urgence)', sreq.init.headers['Content-Encoding'] === 'aes128gcm' && /^vapid t=.+, k=/.test(sreq.init.headers.Authorization) && Number(sreq.init.headers.TTL) > 0 && sreq.init.headers.Urgency === 'high' && sreq.init.body.length > 100);
+  t('Serveur : test limité à un toutes les 20 s', (await st(req('/test', { method: 'POST', token: tok }))) === 200 && (await st(req('/test', { method: 'POST', token: tok }))) === 429);
+  const calBad = await W.handle(new Request(`https://w.example/cal/${j1r.id}.ics?k=faux`), env); const calOk = await W.handle(new Request(`https://w.example/cal/${j1r.id}.ics?k=${encodeURIComponent(j1r.calToken)}`), env); const calTxt = await calOk.text();
+  t('Serveur : abonnement calendrier protégé par son jeton, sans rappels d\'eau', calBad.status === 404 && calOk.status === 200 && calTxt.startsWith('BEGIN:VCALENDAR') && (calTxt.match(/BEGIN:VEVENT/g) || []).length === sched.filter((x) => x.c).length && calTxt.includes('REFRESH-INTERVAL'));
+  await req('/subscribe', { method: 'POST', body: { subscription: subOf(2), items: [], code: 'code-secret-123' } });
+  t('Serveur : nombre maximal d\'abonnements respecté ; même appareil = remplacement', (await st(req('/subscribe', { method: 'POST', body: { subscription: subOf(3), items: [], code: 'code-secret-123' } }))) === 429 && (await st(req('/subscribe', { method: 'POST', body: { subscription: subOf(2), items: [], code: 'code-secret-123' } }))) === 201);
+  pushStatus = 410; await W.tick(Math.ceil(sched.find((x) => x.k === 'muscu').t / 60000) * 60000, env, fakePush);
+  t('Serveur : abonnement expiré (410) supprimé automatiquement', !mem.has('sub:' + j1r.id) && !JSON.parse(mem.get('index')).includes(j1r.id));
+  // Aucun secret dans le dépôt
+  const fs = await import('node:fs');
+  const gi = fs.readFileSync(new URL('../.gitignore', import.meta.url), 'utf8'); const toml = fs.readFileSync(new URL('../push-server/wrangler.toml', import.meta.url), 'utf8');
+  t('Sécurité : .dev.vars ignoré par Git, aucune clé privée dans wrangler.toml', gi.includes('.dev.vars') && !/VAPID_PRIVATE_KEY\s*=/.test(toml) && !/REGISTRATION_CODE\s*=/.test(toml));
+}
 console.log(`\n${pass}/${pass + fail} tests unitaires réussis`);
 process.exit(fail ? 1 : 0);

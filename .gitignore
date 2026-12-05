@@ -1,3 +1,11 @@
 node_modules/
 .DS_Store
 _ancien/
+
+# Secrets du serveur push : jamais dans Git
+.dev.vars
+*.dev.vars
+push-server/.dev.vars
+push-server/.wrangler/
+.wrangler/
+*.pem

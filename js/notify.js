@@ -8,6 +8,8 @@ import * as store from './store.js';
 import { programDay, isTrainingType } from './training.js';
 import { challengeDays } from './cycle.js';
 import { BRAND } from './brand.js';
+import { dayReminders, todayKeyFor } from './reminders.js';
+import { pushActive } from './push.js';
 
 export const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -50,6 +52,20 @@ export function check(onFire, now = new Date()) {
     store.update((st) => { st.settings.lastFired[key] = Date.now(); }, { silent: true });
     if (!late) show(`${BRAND.short} — ${r.label}`, body, r.id);
   }
+  // Centre de rappels (cardio, eau, musculation, bilan, prières) : notification locale si le push n'est pas actif
+  // (si le push est actif, c'est le serveur qui envoie : pas de doublon).
+  try {
+    const items = dayReminders(s, todayKeyFor(s, now)); const t = now.getTime(); const push = pushActive();
+    for (const it of items) {
+      const key = `${it.key}:c:${it.id.slice(11)}`;
+      if (t < it.at || s.settings.lastFired[key]) continue;
+      const late = t - it.at > 10 * 60000;
+      store.update((st) => { st.settings.lastFired[key] = Date.now(); }, { silent: true });
+      if (push) continue;
+      if (!late) { show(it.title, it.body, it.tag); fired.push({ r: { id: it.id, label: it.title, time: it.local }, body: it.body, late: false }); }
+      else if (it.kind === 'cardio' || it.kind === 'muscu' || it.kind === 'bilan') fired.push({ r: { id: it.id, label: it.title, time: it.local }, body: it.body, late: true });
+    }
+  } catch (e) { console.warn('centre de rappels', e); }
   // Nettoyage des anciennes clés
   const keep = addDays(k, -3);
   store.update((st) => { for (const key of Object.keys(st.settings.lastFired)) if (key.slice(0, 10) < keep) delete st.settings.lastFired[key]; }, { silent: true });

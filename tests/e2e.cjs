@@ -203,7 +203,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   await page.waitForSelector('#photo-cmp .cmp', { timeout: 4000 }).catch(() => {});
   ok('Photos : pose « profil » + comparaison avant/maintenant côte à côte', (await page.$$('#photo-cmp .cmp img')).length === 2 && (await page.textContent('#photos')).includes('Profil'));
   // Rappels conditionnels d'hydratation
-  const rem = await page.evaluate(() => import('./js/coach.js').then((m) => { const s = JSON.parse(JSON.stringify(window.__ndne.store.get())); const r = s.settings.reminders.find((x) => x.id === 'eau3'); const d = new Date(); d.setHours(14, 30); const k = Object.keys(s.days).sort().pop(); const full = m.reminderShouldFire(s, r, d); s.days[k].water = 200; return { full, low: m.reminderShouldFire(s, r, d), txt: m.reminderText(s, s.settings.reminders.find((x) => x.id === 'diner'), d) }; }));
+  const rem = await page.evaluate(() => import('./js/coach.js').then((m) => { const s = JSON.parse(JSON.stringify(window.__ndne.store.get())); const r = s.settings.reminders.find((x) => x.id === 'eau3'); r.on = true; /* ancien rappel remplacé par le centre : on teste sa logique */ const d = new Date(); d.setHours(14, 30); const k = Object.keys(s.days).sort().pop(); const full = m.reminderShouldFire(s, r, d); s.days[k].water = 200; return { full, low: m.reminderShouldFire(s, r, d), txt: m.reminderText(s, s.settings.reminders.find((x) => x.id === 'diner'), d) }; }));
   ok('Rappel d\'eau seulement si en retard', rem.full === false && rem.low === true, JSON.stringify(rem.txt.slice(0, 60)));
   // Affichage iPhone : aucun débordement horizontal
   const overflow = [];
@@ -438,7 +438,7 @@ const closeSheet = async (page) => { if (await page.$('#sheet:not([hidden]) .she
   ok('Mobile (iPhone 14) : aucune page ne déborde', !over.length, over.join(','));
   // Ordinateur : barre latérale avec tous les modules
   const dpage = await ctx.newPage(); await dpage.setViewportSize({ width: 1440, height: 900 }); await dpage.goto(URL0); await dpage.waitForSelector('#dash-score');
-  ok('Ordinateur : barre latérale avec les 17 modules, tableau de bord en grille', await dpage.isVisible('.nav-side') && (await dpage.$$('.nav-side button')).length === 17 && !(await dpage.isVisible('.tabbar .nb')) && (await dpage.evaluate(() => getComputedStyle(document.querySelector('.dash')).display)) === 'grid');
+  ok('Ordinateur : barre latérale avec les 18 modules, tableau de bord en grille', await dpage.isVisible('.nav-side') && (await dpage.$$('.nav-side button')).length === 18 && !(await dpage.isVisible('.tabbar .nb')) && (await dpage.evaluate(() => getComputedStyle(document.querySelector('.dash')).display)) === 'grid');
   await dpage.screenshot({ path: '/tmp/e2e_desktop.png' }); await dpage.close();
   // Saisie protégée : un re-rendu en arrière-plan pendant la frappe ne perd ni le texte ni le focus
   await page.evaluate(() => location.hash = '#journal'); await page.waitForSelector('#jn-form');

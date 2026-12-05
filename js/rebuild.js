@@ -4,6 +4,7 @@
 // 2) nouveau cycle de 60 jours : J1 = 05/12/2026, J60 = 02/02/2027 ;
 // 3) poids de départ = dernière pesée connue au plus tard le 05/12 ; objectifs et plan repas recalculés pour 60 jours.
 // Une copie de sécurité complète est faite par app.js juste avant (store.backupState).
+import { replaceLegacyReminders } from './notifcenter.js';
 import { startNewCycle, challengeDays, NEW_CYCLE_DAYS } from './cycle.js';
 import { computeTargets } from './nutrition.js';
 import { generatePlan } from './meals.js';
@@ -54,6 +55,7 @@ export function applyV60(s, { today } = {}) {
     d.cardio = Array.isArray(d.cardio) ? d.cardio : [];
     if (!d.cardio.some((c) => c.id === HISTORIC_RUN.id)) d.cardio.push({ ...HISTORIC_RUN, rpe: null, kcal: null, t: Date.parse('2026-12-05T07:00:00') });
   }
+  replaceLegacyReminders(s); // rappels en double remplacés par le centre de notifications
   s.v60Applied = today || new Date().toISOString().slice(0, 10);
   return s;
 }

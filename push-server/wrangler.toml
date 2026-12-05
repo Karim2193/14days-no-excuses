@@ -1,0 +1,21 @@
+# Configuration Cloudflare Workers (offre gratuite) — AUCUN SECRET ICI.
+# Les secrets (VAPID_PRIVATE_KEY, REGISTRATION_CODE) se donnent avec : npx wrangler secret put NOM
+name = "sixty-days-push"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+# Une exécution par minute : envoie les rappels de la minute écoulée.
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+ALLOWED_ORIGINS = "https://karim2193.github.io,http://localhost:5173"
+VAPID_SUBJECT = "https://karim2193.github.io/14days-no-excuses/"
+MAX_SUBSCRIPTIONS = "5"
+# Clé PUBLIQUE VAPID (pas un secret) : à remplacer par celle affichée par `npm run push:keys`.
+VAPID_PUBLIC_KEY = "A_REMPLACER"
+
+# Stockage des abonnements : remplacer l'id par celui donné par `npx wrangler kv namespace create KV`.
+[[kv_namespaces]]
+binding = "KV"
+id = "A_REMPLACER"
