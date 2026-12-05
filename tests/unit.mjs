@@ -352,6 +352,7 @@ t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].en
   const r1 = await req('/subscribe', { method: 'POST', body: { subscription: subOf(1), items: sched, tz: 'Europe/Paris', code: 'code-secret-123' } }); const j1r = await r1.json();
   const stored = [...mem.values()].join('');
   t('Serveur : inscription → jetons secrets, stockés uniquement hachés', r1.status === 201 && j1r.token && j1r.calToken && !stored.includes(j1r.token) && !stored.includes(j1r.calToken) && !stored.includes(keys.privateKey) && j1r.items === sched.length);
+  { const m0 = JSON.parse(mem.get('sub:' + j1r.id)); m0.since = 0; mem.set('sub:' + j1r.id, JSON.stringify(m0)); } // abonnement « ancien » : les dates fictives du 05/12 sont après l'inscription
   const tok = `${j1r.token}:${j1r.id}`;
   t('Serveur : modification sans jeton ou avec un faux jeton refusée (401)', (await st(req('/schedule', { method: 'PUT', body: { items: [] } }))) === 401 && (await st(req('/schedule', { method: 'PUT', token: `${'x'.repeat(43)}:${j1r.id}`, body: { items: [] } }))) === 401);
   t('Serveur : mise à jour du planning avec le bon jeton', (await st(req('/schedule', { method: 'PUT', token: tok, body: { items: sched } }))) === 200);
@@ -375,7 +376,7 @@ t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].en
     const mk = (id, t) => ({ id, k: 'bilan', d: '2026-12-05', l: '13:00', z: 'Europe/Paris', s: t, t, a: 0, u: 15, ti: id, b: 'x', g: 'ndne-' + id, c: 1, url: './index.html#home' });
     const items2 = [mk('a', T0 + 30000), mk('b', T0 + 95000), mk('c', T0 + 200000), mk('old', T0 - 20 * 60000)];
     const rr = await (await rq('/subscribe', { method: 'POST', body: { subscription: subOf(9), items: [], code: 'code-secret-123' } })).json();
-    const sub9 = JSON.parse(mem2.get('sub:' + rr.id)); sub9.updated = T0; mem2.set('sub:' + rr.id, JSON.stringify(sub9));
+    const sub9 = JSON.parse(mem2.get('sub:' + rr.id)); sub9.updated = T0; sub9.since = 0; mem2.set('sub:' + rr.id, JSON.stringify(sub9));
     await W.handle(new Request('https://w.example/schedule', { method: 'PUT', headers: { Origin: 'https://karim2193.github.io', Authorization: `Bearer ${rr.token}:${rr.id}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ items: items2 }) }), env2, fakePush);
     sent.length = 0; await W.tick(T0 + 10000, env2, fakePush); const s1 = sent.length;      // rien de dû (old trop ancien : ignoré)
     await W.tick(T0 + 130000, env2, fakePush); const s2 = sent.length;                      // exécution sautée : a et b rattrapés ensemble
@@ -384,6 +385,13 @@ t('Migration idempotente (pas de double conversion)', mig2.days['2026-11-25'].en
     t('Serveur : exécution sautée → rappels rattrapés une seule fois, rien de plus de 10 min', s1 === 0 && s2 === 2 && s3 === 2 && s4 === 3, `${s1}/${s2}/${s3}/${s4}`);
     t('Serveur : prochain rappel connu pour programmer l\'alarme', (await W.nextDue(env2, T0 + 130000)) === T0 + 200000);
     t('Serveur : planning découpé en blocs (taille des valeurs bornée)', [...mem2.keys()].some((k) => k.startsWith('items:')) && !JSON.parse(mem2.get('sub:' + rr.id)).items);
+    {
+      const mem4 = new Map(); const env4 = { ...env, KV: { get: async (k) => mem4.get(k) ?? null, put: async (k, v) => { mem4.set(k, v); }, delete: async (k) => { mem4.delete(k); } } };
+      const now4 = Date.now(); sent.length = 0;
+      await W.handle(new Request('https://w.example/subscribe', { method: 'POST', headers: { Origin: 'https://karim2193.github.io', 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: subOf(11), items: [mk('avant', now4 - 120000), mk('apres', now4 + 1000)], code: 'code-secret-123' }) }), env4, fakePush);
+      await W.tick(now4 + 5000, env4, fakePush);
+      t('Serveur : un appareil qui s\'inscrit ne reçoit pas les rappels déjà passés', sent.length === 1);
+    }
     // Durable Object : alarme programmée à l'heure du prochain rappel, routes internes inaccessibles de l'extérieur
     const store3 = new Map(); let alarmAt = null;
     const state = { storage: { get: async (k) => store3.get(k), put: async (k, v) => { store3.set(k, v); }, delete: async (k) => { store3.delete(k); }, getAlarm: async () => alarmAt, setAlarm: async (a) => { alarmAt = a; } } };

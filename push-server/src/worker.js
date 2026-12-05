@@ -92,7 +92,7 @@ export async function handle(req, env, fetchFn = fetch) {
       const kept = []; for (const id of index) { const r = await getSub(env, id); if (r && r.subscription.endpoint === sub.endpoint) await env.KV.delete('sub:' + id); else if (r) kept.push(id); }
       if (kept.length >= max) return json({ error: `nombre maximal d'abonnements atteint (${max})` }, 429, H);
       const id = randomToken().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 24); const token = randomToken(); const calToken = randomToken();
-      await putSub(env, { id, tokenHash: await sha256(token), calHash: await sha256(calToken), subscription: sub, items, tz: str(body.tz, 40), created: now, updated: now, sent: 0, lastSend: null, lastTest: 0 });
+      await putSub(env, { id, tokenHash: await sha256(token), calHash: await sha256(calToken), subscription: sub, items, tz: str(body.tz, 40), created: now, since: now, updated: now, sent: 0, lastSend: null, lastTest: 0 });
       await env.KV.put('index', JSON.stringify([...kept, id]));
       return json({ id, token, calToken, items: items.length }, 201, H);
     }
@@ -139,7 +139,8 @@ export async function tick(now, env, fetchFn = fetch) {
   const from = Math.max(cursor, now - CATCHUP); let sent = 0; const log = [];
   for (const id of await getIndex(env)) {
     const rec = await getSub(env, id); if (!rec) continue;
-    const due = rec.items.filter((x) => x.t > from && x.t <= now);
+    // Jamais de rappel antérieur à l'inscription de l'appareil (pas de « rattrapage » d'avant son arrivée).
+    const start = Math.max(from, rec.since || 0); const due = rec.items.filter((x) => x.t > start && x.t <= now);
     let changed = false; let gone = false;
     for (const x of due) {
       const r = await sendPush(rec.subscription, { title: x.ti, body: x.b, tag: x.g, url: x.url }, { keys: keysOf(env), subject: subject(env), ttl: x.k === 'water' ? 1800 : 3600, topic: x.g, fetchFn });
