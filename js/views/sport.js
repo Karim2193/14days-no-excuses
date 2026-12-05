@@ -188,7 +188,7 @@ function renderCardio60(s) {
   const runs = all.filter((c) => c.type === 'course' && c.km > 0 && c.min > 0).sort((a, b) => a.k.localeCompare(b.k));
   const tot = all.reduce((a, c) => a + (Number(c.km) || 0), 0);
   return `<section class="card form"><h3>Enregistrer une séance</h3>${cardioForm(dateKey(), 'course', 30)}</section>
-  <section class="card"><div class="card-h"><h3>Kilomètres par semaine</h3><span class="small muted">${tot.toFixed(1).replace('.', ',')} km au total</span></div>${barChart(weeks, { id: 'kmw', max: Math.max(10, ...weeks.map((w) => w.v)) })}
+  <section class="card"><div class="card-h"><h3>Kilomètres par semaine</h3><span class="small muted">${tot.toFixed(1).replace('.', ',')} km au total</span></div>${barChart(weeks, { id: 'kmw', slots: weeks.length, max: Math.max(10, ...weeks.map((w) => w.v)) })}
     <p class="small muted">Objectif hebdomadaire : 3 courses + 2 marches rapides. Progression d'environ 10 % par semaine, semaines 4 et 8 allégées.</p></section>
   ${runs.length > 1 ? `<section class="card"><h3>Allure en course</h3>${lineChart(runs.map((r, i) => ({ x: i + 1, y: Math.round(paceOf(r.km, r.min) * 100) / 100, label: `${fmtDate(r.k, false)} : ${fmtPace(paceOf(r.km, r.min))} (${r.km} km)` })), { id: 'pace', xMax: runs.length, unit: ' min/km', yPad: 0.3 }).replace(/>J(\d+)</g, '>#$1<')}<p class="fine">Plus bas = plus rapide.</p></section>` : ''}
   <section class="card"><h3>Historique</h3>${all.length ? `<ul class="cardio-hist" id="c60-hist">${all.map((c) => { const kc = c.kcal ?? (c.km || c.min ? cardioKcal60(c.type, Number(c.km) || 0, Number(c.min) || 0, kg) : null);

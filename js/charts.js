@@ -40,9 +40,9 @@ export function lineChart(points, { xMax = DAYS, height = 170, target = null, un
     ${grid}${xt}${tl}<path d="${area}" fill="url(#g-${id})"/>${tr}<path d="${path}" class="line" style="stroke:${color}"/>${dots}</svg><div class="tip" hidden></div></div>`;
 }
 
-export function barChart(bars, { height = 150, max = 100, id = 'b', threshold = null } = {}) {
+export function barChart(bars, { height = 150, max = 100, id = 'b', threshold = null, slots = null } = {}) {
   const W = 340, H = height, L = 6, R = 6, T = 10, B = 20;
-  const n = Math.max(bars.length, DAYS); const bw = (W - L - R) / n;
+  const n = slots || Math.max(bars.length, DAYS); const bw = (W - L - R) / n; // slots : nombre de colonnes fixe (semaine, mois…)
   const sy = (v) => T + (1 - v / max) * (H - T - B);
   const th = threshold != null ? `<line x1="${L}" x2="${W - R}" y1="${sy(threshold)}" y2="${sy(threshold)}" class="target"/>` : '';
   const rects = bars.map((b, i) => {

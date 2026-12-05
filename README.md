@@ -1,6 +1,7 @@
-# 14 DAYS — NO EXCUSES
+# 60 DAYS — REBUILD YOURSELF
 
-Application personnelle (PWA) de coaching sèche sur 14 jours : nutrition, sport, discipline, coach strict.
+Application personnelle (PWA) sur 60 jours (05/12/2026 → 02/02/2027) : discipline, sport, nutrition, prières, journal, KD Studio, trading, nouveaux business, bilans.
+Ancien nom : « 14 DAYS — NO EXCUSES » (dépôt et adresse inchangés ; les 14 premiers jours sont archivés et consultables).
 Installable sur l'écran d'accueil de l'iPhone, fonctionne hors ligne, sans compte, sans abonnement, sans serveur payant.
 
 ## Utilisation sur iPhone
@@ -31,8 +32,12 @@ Installable sur l'écran d'accueil de l'iPhone, fonctionne hors ligne, sans comp
 - Les calories du sport sont des **estimations** (MET) et ne sont **pas** ajoutées au budget alimentaire.
 - Objectif « −3 kg » : l'app affiche honnêtement la perte de graisse attendue (≈ déficit × 14 / 7700) et rappelle qu'une partie de la baisse sur la balance est de l'eau/glycogène.
 
+## Modules (v2.0.0)
+Tableau de bord · Discipline (tâches personnalisables, score /100 pondéré) · Sport (cardio du matin, muscu du soir modifiable, physique, objectif 70 kg) · Nutrition (halal, sans avoine, listes de courses hebdomadaires) · Prières (horaires calculés hors ligne, hors score) · Journal du soir · KD Studio (CRM) · Trading NQ/MNQ (prop firms) · Business (comparatif d'idées) · Bilans J7…J60 · Réglages (copies de sécurité, restauration, exports JSON/CSV).
+
 ## Score de discipline (/100)
-Nutrition 30 (calories ±10 % = 18, protéines ≥ 90 % = 12) · Entraînement/récupération 25 (repos planifié = 25 automatiquement) · Hydratation 10 · Pas 15 · Sommeil 10 (≥ 7 h) · Journal 10. Journée réussie ≥ 70.
+**Cycle 60 DAYS** : moyenne pondérée des catégories Sport 35 · Trading 20 · KD Studio 20 · Business 10 · Discipline 15 (pondération modifiable dans Discipline → ✎). Les prières n'y entrent jamais.
+**Archive 14 jours** (ancien calcul) : Nutrition 30 (calories ±10 % = 18, protéines ≥ 90 % = 12) · Entraînement/récupération 25 (repos planifié = 25 automatiquement) · Hydratation 10 · Pas 15 · Sommeil 10 (≥ 7 h) · Journal 10. Journée réussie ≥ 70.
 
 ## Notifications sur iPhone : ce qui marche vraiment
 - iOS 16.4+ et app **ajoutée à l'écran d'accueil** : notifications système autorisables. L'app les déclenche à l'heure prévue **tant qu'elle est ouverte ou en arrière-plan récent**, avec un texte adapté à ta journée (séance non validée, eau en retard, protéines…).

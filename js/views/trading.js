@@ -38,8 +38,8 @@ function renderStats(T) {
     <div class="grid3 kpis"><div><span>Gain moyen</span><b class="green">${usd(st.avgWin)}</b></div><div><span>Perte moyenne</span><b class="red">${usd(st.avgLoss)}</b></div><div><span>Drawdown max</span><b>${usd(-st.maxDrawdown)}</b></div></div>
     <p class="small muted">Résultat total ${usd(st.total)} · R moyen ${st.avgR ?? '—'} · plan respecté ${st.planRate ?? '—'} %</p></section>
   <section class="card"><h3>Courbe des résultats</h3>${lineChart(st.curve.map((c, i) => ({ x: i + 1, y: c.eq, label: `Trade ${i + 1} (${fmtDate(c.date, false)}) : ${usd(c.eq)}` })), { id: 'treq', xMax: st.curve.length, unit: ' $', yPad: 10 }).replace(/>J(\d+)</g, '>#$1<')}</section>
-  <section class="card"><h3>Résultat par jour</h3>${barChart(days.map(([k, v]) => ({ x: k.slice(8), v: Math.abs(v), cls: v >= 0 ? 'ok' : 'ko', tip: `${fmtDate(k, false)} : ${usd(v)}` })), { id: 'trd', max: maxD })}</section>
-  <section class="card"><h3>Résultat par semaine</h3>${barChart(weeks.map(([k, v]) => ({ x: k.slice(5).split('-').reverse().join('/'), v: Math.abs(v), cls: v >= 0 ? 'ok' : 'ko', tip: `Semaine du ${fmtDate(k, false)} : ${usd(v)}` })), { id: 'trw', max: maxW })}
+  <section class="card"><h3>Résultat par jour</h3>${barChart(days.map(([k, v]) => ({ x: k.slice(8), v: Math.abs(v), cls: v >= 0 ? 'ok' : 'ko', tip: `${fmtDate(k, false)} : ${usd(v)}` })), { id: 'trd', max: maxD, slots: Math.max(7, days.length) })}</section>
+  <section class="card"><h3>Résultat par semaine</h3>${barChart(weeks.map(([k, v]) => ({ x: k.slice(5).split('-').reverse().join('/'), v: Math.abs(v), cls: v >= 0 ? 'ok' : 'ko', tip: `Semaine du ${fmtDate(k, false)} : ${usd(v)}` })), { id: 'trw', max: maxW, slots: Math.max(4, weeks.length) })}
     <p class="fine">Barres vertes : gains · rouges : pertes (hauteur = montant).</p></section>`;
 }
 

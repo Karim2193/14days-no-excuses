@@ -1,9 +1,9 @@
-# PROGRESS — 14 DAYS — NO EXCUSES
+# PROGRESS — 60 DAYS — REBUILD YOURSELF (dépôt `14days-no-excuses`)
 
-_Dernière mise à jour : 2026-11-26 (UTC)_
+_Dernière mise à jour : 2026-12-05_
 
 ## État actuel
-Application **fonctionnelle et testée** (v1.1.0, module SUIVI QUOTIDIEN ajouté). Reste : **mise en ligne HTTPS** (GitHub Pages), en attente du dépôt GitHub.
+**v2.0.0 « 60 DAYS — REBUILD YOURSELF »** terminée et testée sur la branche `feature/60-days` (119/119 unitaires, 135/135 navigateur). `main` = v1.1.0, inchangée. **Rien n'est publié** : la fusion dans `main` et le `git push` attendent ta validation.
 
 ## Évolution « 60 DAYS — REBUILD YOURSELF » (branche `feature/60-days`, version de référence : tag `v1.1.0`)
 Décisions (05/12/2026) : départ 05/12/2026 → 02/02/2027 (60 jours), historique des 14 premiers jours archivé et consultable, prières suivies hors score /100 (tableau + stats dédiés), horaires calculés pour Dijon (méthode configurable, modification manuelle, hors ligne), sport : 3 courses + 2 marches rapides le matin, 4 musculations le soir, 1 jour de repos complet, nom du dépôt inchangé.
@@ -24,12 +24,20 @@ Décisions (05/12/2026) : départ 05/12/2026 → 02/02/2027 (60 jours), historiq
   - correctif : saisie charge/reps (Sport) sans re-rendu, la valeur « reps » n'est plus perdue et le clavier iOS reste ouvert
   - tests : 72/72 unitaires, 99/99 e2e
   - à noter : le programme sportif garde son cycle hebdomadaire actuel (mention « semaine 2 » après J7) jusqu'à l'étape 3
-- [ ] Étape 2 — Prières (Dijon, méthode configurable, manuel, hors ligne)
-- [ ] Étape 3 — Sport : cardio matin (course/marche rapide) + musculation soir, périodisation anti-surentraînement
-- [ ] Étape 4 — Nutrition 60 jours + courses hebdomadaires S1–S9, objectifs recalculés toutes les 2 semaines
-- [ ] Étape 5 — Journal quotidien enrichi
-- [ ] Étape 6 — Objectifs des 60 jours + jalons J15/J30/J45/J60
-- [ ] Étape 7 — Score, bilan final, tests complets, mise en ligne
+- [x] **Étape 2 → 7 regroupées — v2.0.0 (mission finale)**
+  - **Design** : thème sombre vert sauge, icônes régénérées, tableau de bord en grille (tablette), barre latérale avec les 17 modules (ordinateur ≥ 1024 px), 5 onglets + « Plus » (mobile)
+  - **Tableau de bord** (`views/dash.js`) : jour x/60, jours restants, % du parcours, score /100, tâches faites/restantes, graphique de la semaine, sport, KD, trading, prières (indépendant), échéances, dernier bilan du soir, raccourcis
+  - **Discipline** (`discipline.js`, `views/discipline.js`) : 21 tâches en 5 catégories (Sport, Trading, KD Studio, Business, Discipline), cochables, renommables, désactivables, ajout/suppression de tâches perso ; validation automatique quand les données le prouvent ; pondération configurable ramenée à 100 ; **prières jamais dans le score**. L'ancien score (6 composantes) reste utilisé pour l'archive des 14 jours.
+  - **Sport** (`program60.js`) : 3 courses + 2 marches rapides le matin, 4 muscu le soir (haut A / bas A / haut B / bas B), 1 repos complet, 1 récupération active, semaines 4 et 8 allégées, progression ≈ 10 %/sem., conseils d'adaptation à la fatigue ; séances modifiables (nom, séries, reps, repos, charge, ordre) avec copie figée des séances commencées ; journal cardio (type, km, durée, allure, difficulté, commentaire, kcal estimées seulement avec un poids réel) ; **1re séance réelle du 05/12/2026 : course 5,71 km, 45 min, 7:53 /km** ; onglet Physique : objectif **70 kg**, **poids de départ vide tant que tu ne le saisis pas** (objectifs provisoires jusque-là)
+  - **Nutrition** : halal (sans porc, viandes « halal » sur la liste), sans avoine/muesli, riz ≤ 75 g cru, 3 repas + 1 collation, déficit modéré ; onglet Recettes retiré ; **listes de courses hebdomadaires S1–S9** (7 jours, 6 catégories imposées, budget, cases, quantités modifiables, ajout/retrait, régénération avec historique, partage, CSV)
+  - **Prières** (`prayers.js`) : calcul astronomique local (hors ligne), Dijon par défaut, 6 méthodes (UOIF par défaut), Asr standard/hanafi, ajustements permanents, horaires manuels par jour, 18 villes + coordonnées, fuseau auto (voyages), statut à l'heure / en retard / non accomplie, Coran / Dhikr / Invocations, stats 7 jours et 60 jours, série, historique, notifications (app ouverte) et export .ics
+  - **Journal du soir** : 7 questions + réflexion, gratitude, victoire, leçon, notes ; enregistrement pendant la frappe ; historique, recherche par mot-clé et par dates, CSV
+  - **KD Studio** (`crm.js`) : CRM complet (champs et 7 statuts demandés), historique des statuts et relances, entonnoir, CA du mois + récurrent vs objectif 10 000 €, graphique 6 mois, échéances, suppression confirmée (copie de sécurité avant), CSV
+  - **Trading NQ/MNQ** (`trading.js`) : trades (captures, session, setup, sens, entrée/SL/TP, risque calculé, résultat, R, émotions, erreurs, leçons, plan respecté), stats (réussite, profit factor, gains/pertes moyens, drawdown, par jour/semaine, courbe), comptes prop firm (objectif, perte max, perte jour, alertes de protection) ; aucune donnée fictive, aucune incitation au risque
+  - **Business** (`ideas.js`) : fiches complètes, 4 statuts, tableau comparatif triable (bénéfice, marge, remboursement, score indicatif)
+  - **Bilans** (`reviews.js`) : J7, J14 … J56, J60 calculés sur les données réelles, enregistrés automatiquement le lendemain et conservés, notes personnelles
+  - **Données** : schéma v3 (ajouts seulement), copie « avant-modules-60-days » puis mise à niveau unique ; copies de sécurité **jamais effacées automatiquement**, liste + restauration (l'état courant est sauvegardé avant) ; exports CSV (suivi, cardio, prières, KD, trading, journal, courses) ; JSON inchangé
+  - tests : 119/119 unitaires, 135/135 navigateur (iPhone 14 + ordinateur 1440 px)
 
 ## Fonctionnalités terminées
 - [x] Architecture PWA (manifest, service worker hors ligne, icônes iOS, plein écran)
@@ -108,4 +116,5 @@ npm run test:e2e   # après npm install && npx playwright install chromium
 Déploiement : incrémenter `VERSION` dans `sw.js`, puis pousser sur GitHub (Pages).
 
 ## Étape exacte à reprendre
-Créer/obtenir le dépôt GitHub `14days-no-excuses`, pousser ce dossier, activer GitHub Pages (branche `main`, dossier racine), vérifier l'URL HTTPS, générer le QR code (`qrcode.png`), mettre à jour ce fichier.
+1. Ouvrir l'app (branche `feature/60-days`, `npm start`) et saisir le **poids de départ réel** (Sport → Physique).
+2. Valider la v2.0.0, puis (sur ta décision) fusionner `feature/60-days` dans `main` et pousser : GitHub Pages republie à la même adresse.

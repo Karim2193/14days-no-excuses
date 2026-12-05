@@ -77,7 +77,7 @@ export function render() {
     <p class="fine">Les prières sont suivies à part et n'entrent jamais dans ce score.</p></section>
 
   <section class="card"><div class="card-h"><h3>${icon('chart')} Progression de la semaine</h3><span class="small muted">seuil 70</span></div>
-    ${week.length ? barChart(week, { id: 'dw', threshold: 70 }) : '<p class="muted small">Le graphique démarre à J1.</p>'}</section>
+    ${week.length ? barChart(week, { id: 'dw', threshold: 70, slots: 7 }) : '<p class="muted small">Le graphique démarre à J1.</p>'}</section>
 
   <section class="card"><div class="card-h"><h3>${icon('sport')} Sport</h3><button class="link" data-act="nav" data-v="sport">Ouvrir</button></div>
     <div class="grid3 kpis"><div><span>Muscu (sem.)</span><b>${sDone}/${sPlan}</b></div><div><span>Cardio (sem.)</span><b>${cDone}/${cPlan}</b></div><div><span>Km cumulés</span><b>${km.toFixed(1).replace('.', ',')}</b></div></div>

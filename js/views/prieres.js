@@ -40,7 +40,7 @@ function renderStats(s) {
   const bars = Array.from({ length: 7 }, (_, x) => { const k = addDays(today, x - 6); const st = dayPrayerStats(s.days[k]); return { x: fmtDate(k, false).split(' ')[0], v: st.done, tip: `${fmtDate(k, false)} : ${st.done}/5 (${st.ontime} à l'heure)`, cls: st.done === 5 ? 'ok' : st.done >= 3 ? 'mid' : 'ko' }; });
   const pts = []; for (let i = 1; i <= ci; i++) { const st = dayPrayerStats(s.days[keyForIndex(s, i)]); pts.push({ x: i, y: st.done, label: `J${i} : ${st.done}/5` }); }
   return `<section class="card"><h3>7 derniers jours</h3><div class="grid3 kpis"><div><span>Accomplies</span><b>${w.done}/${w.possible}</b></div><div><span>À l'heure</span><b>${w.ontimePct} %</b></div><div><span>Série</span><b>${prayerStreak(s, today)} j</b></div></div>
-    ${barChart(bars, { id: 'prw', max: 5 })}
+    ${barChart(bars, { id: 'prw', max: 5, slots: 7 })}
     <ul class="mini-parts">${per.map((r) => `<li><span>${esc(r.l)}</span><b>${r.ok}/7</b><small class="muted">${r.on} à l'heure</small></li>`).join('')}</ul></section>
   <section class="card"><h3>Progression sur ${N} jours</h3>${all ? `<p class="small muted">${all.done}/${all.possible} prières accomplies (${all.pct} %) · ${all.full} journée(s) complète(s) · Coran ${all.extras.quran} j · Dhikr ${all.extras.dhikr} j · Invocations ${all.extras.dua} j</p>` : ''}
     ${lineChart(pts, { id: 'prall', unit: '/5', yPad: 0.5 })}</section>`;

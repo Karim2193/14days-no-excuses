@@ -449,7 +449,7 @@ input[type=range] { accent-color: var(--green); width: 100%; }
 /* Tablette */
 @media (min-width: 700px) {
   .appwrap { max-width: 760px; }
-  .dash { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; } .dash > .card { margin-bottom: 14px; } .dash .dash-hero { grid-column: 1 / -1; }
+  .dash { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; align-items: start; } .dash > .card { margin-bottom: 14px; } .dash .dash-hero { grid-column: 1 / -1; }
   .modgrid { grid-template-columns: repeat(6, 1fr); } .modgrid.big { grid-template-columns: repeat(4, 1fr); }
 }
 /* Ordinateur : barre latérale avec tous les modules */
